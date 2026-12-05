@@ -1,26 +1,149 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-ink: #05070a;
+  --color-brand: #25f08c;
+  --color-gold: #dfe21b;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--color-ink);
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100vh;
+  color: #f1f5f9;
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(900px 520px at 88% -8%, rgba(37, 240, 140, 0.1), transparent 60%),
+    var(--color-ink);
+  background-attachment: fixed;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+select option {
+  background: #0b0f15;
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .glass {
+    background: rgba(12, 16, 22, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    -webkit-backdrop-filter: blur(16px) saturate(120%);
+    backdrop-filter: blur(16px) saturate(120%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .glass-strong {
+    background: rgba(14, 19, 26, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    -webkit-backdrop-filter: blur(22px) saturate(130%);
+    backdrop-filter: blur(22px) saturate(130%);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .glass-hover {
+    transition: background 0.2s, border-color 0.2s, transform 0.2s;
+  }
+  .glass-hover:hover {
+    background: rgba(18, 25, 34, 0.95);
+    border-color: rgba(37, 240, 140, 0.45);
+    transform: translateY(-3px);
+  }
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 14px;
+    background: var(--color-brand);
+    color: #03150c;
+    font-weight: 700;
+    padding: 0.8rem 1.5rem;
+    box-shadow: 0 6px 24px rgba(37, 240, 140, 0.22);
+    transition: filter 0.2s, transform 0.2s;
+  }
+  .btn-primary:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+  .btn-primary:disabled {
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.35);
+    box-shadow: none;
+    cursor: not-allowed;
+    transform: none;
+    filter: none;
+  }
+  .btn-sm {
+    padding: 0.45rem 1.1rem;
+    font-size: 0.875rem;
+    border-radius: 12px;
+  }
+  .btn-pill {
+    border-radius: 9999px;
+  }
+  .chip {
+    border-radius: 9999px;
+    padding: 0.4rem 1rem;
+    font-size: 0.875rem;
+    color: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .chip:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(37, 240, 140, 0.4);
+  }
+  .chip-active {
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+    color: #03150c;
+    font-weight: 700;
+  }
+  .chip-active:hover {
+    background: var(--color-brand);
+  }
+  .field {
+    width: 100%;
+    border-radius: 14px;
+    padding: 0.8rem 1rem;
+    font-size: 0.9rem;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .field::placeholder {
+    color: rgba(255, 255, 255, 0.38);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-brand);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .text-gradient {
+    background: linear-gradient(90deg, var(--color-brand), var(--color-gold));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
