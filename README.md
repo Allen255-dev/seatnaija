@@ -35,3 +35,4 @@ node scripts/create-staff.mjs
 ## Working together
 
 Branch off `main`, open a pull request, and have the other person look at it before merging.
+# seatnaija
