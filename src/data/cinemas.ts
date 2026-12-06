@@ -51,4 +51,29 @@ export const cinemas: Cinema[] = [
     basePrice: 4500,
     gradient: "from-gold via-brand/40 to-ink",
   },
+  {
+    // Real cinema. Address and price range come from public listings.
+    // Showtimes on this site are SAMPLE data, not their real schedule.
+    id: "silverbird-jabi-lake-mall",
+    name: "Silverbird Cinemas Jabi Lake Mall",
+    city: "Abuja",
+    citySlug: "abuja",
+    area: "Jabi",
+    address: "1265A Bala Sokoto Way, Jabi District, Abuja",
+    amenities: ["Popcorn and drink included"],
+    basePrice: 9500,
+    gradient: "from-brand to-ink",
+  },
+  {
+    // Real cinema. Address from public listings. Price is a PLACEHOLDER.
+    id: "genesis-deluxe-ceddi-plaza",
+    name: "Genesis Deluxe Cinemas Ceddi Plaza",
+    city: "Abuja",
+    citySlug: "abuja",
+    area: "Gudu",
+    address: "24 Lateef Jakande Crescent, CBN Housing Estate Apo, Gudu, Abuja",
+    amenities: ["3D screenings"],
+    basePrice: 5000,
+    gradient: "from-gold to-ink",
+  },
 ];

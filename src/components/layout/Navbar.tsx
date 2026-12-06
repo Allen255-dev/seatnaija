@@ -43,8 +43,8 @@ export default function Navbar() {
             ))}
           </div>
 
-          <Link href="/account" className="btn-primary btn-sm">
-            Sign in
+          <Link href="/find-ticket" className="btn-primary btn-sm">
+            Find my ticket
           </Link>
         </nav>
 

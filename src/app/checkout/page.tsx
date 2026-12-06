@@ -6,25 +6,19 @@ import { useRouter } from "next/navigation";
 import { useBooking } from "@/context/BookingContext";
 import { useShowDate } from "@/hooks/useShowDate";
 import { getCinema, getMovie, getShowtime } from "@/lib/api";
-import { seatPrice } from "@/lib/seats";
-import { formatShowDate } from "@/utils/dates";
+import { priceSeats } from "@/lib/pricing";
+import { getSessionId } from "@/lib/session";
+import { formatNaira } from "@/utils/formatNaira";
 import BookingSummary from "@/components/booking/BookingSummary";
-
-const FEE_PER_TICKET = 150;
-
-const methods = [
-  { key: "transfer", label: "Bank transfer", note: "Pay from any Nigerian bank app" },
-  { key: "card", label: "Card", note: "Verve, Mastercard, Visa" },
-  { key: "ussd", label: "USSD", note: "Dial a code, no data needed" },
-] as const;
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { hydrated, booking, addTicket, clearBooking } = useBooking();
-  const [secondsLeft, setSecondsLeft] = useState(600);
-  const [method, setMethod] = useState<(typeof methods)[number]["key"]>("transfer");
+  const { hydrated, booking, addTicketRef, clearBooking } = useBooking();
+  const [now, setNow] = useState(() => Date.now());
+  const [mode, setMode] = useState<"demo" | "paystack" | null>(null);
   const [form, setForm] = useState({ name: "", email: "", phone: "" });
   const [paying, setPaying] = useState(false);
+  const [error, setError] = useState("");
 
   const showtime = booking ? getShowtime(booking.showtimeId) : undefined;
   const movie = showtime ? getMovie(showtime.movieId) : undefined;
@@ -32,8 +26,15 @@ export default function CheckoutPage() {
   const dateText = useShowDate(showtime?.day ?? 0);
 
   useEffect(() => {
-    const id = setInterval(() => setSecondsLeft((s) => s - 1), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/payments/config", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setMode(d.mode))
+      .catch(() => {});
   }, []);
 
   if (!hydrated) {
@@ -53,6 +54,8 @@ export default function CheckoutPage() {
     );
   }
 
+  const secondsLeft = Math.max(0, Math.floor(((booking.expiresAt ?? 0) - now) / 1000));
+
   if (secondsLeft <= 0) {
     return (
       <div className="mx-auto max-w-md px-4 py-24">
@@ -66,39 +69,60 @@ export default function CheckoutPage() {
     );
   }
 
-  const subtotal = booking.seats.reduce((sum, s) => sum + seatPrice(showtime.price, s), 0);
-  const fee = booking.seats.length * FEE_PER_TICKET;
+  const { subtotal, fee, total } = priceSeats(showtime.price, booking.seats);
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
 
-  function handlePay(e: React.FormEvent) {
+  async function handlePay(e: React.FormEvent) {
     e.preventDefault();
-    if (!booking || !showtime || !movie || !cinema) return;
+    if (!booking) return;
+    setError("");
     setPaying(true);
-    // Simulated payment. Paystack / Flutterwave goes here later.
-    setTimeout(() => {
-      const ref =
-        "SN-" +
-        Date.now().toString(36).toUpperCase() +
-        Math.random().toString(36).slice(2, 5).toUpperCase();
-      addTicket({
-        ref,
-        movieTitle: movie.title,
-        cinemaName: cinema.name,
-        city: cinema.city,
-        hall: showtime.hall,
-        format: showtime.format,
-        dateLabel: formatShowDate(showtime.day),
-        time: showtime.time,
-        seats: [...booking.seats].sort(),
-        total: subtotal + fee,
-        name: form.name,
-        email: form.email,
-        purchasedAt: new Date().toISOString(),
+    try {
+      const sessionId = getSessionId();
+      const post = (url: string, body: unknown) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      const created = await post("/api/bookings", {
+        showtimeId: booking.showtimeId,
+        sessionId,
+        ...form,
       });
+      const booked = await created.json();
+      if (!created.ok) throw new Error(booked.error ?? "Could not create your booking.");
+
+      const init = await post("/api/payments/initialize", { ref: booked.ref, sessionId });
+      const started = await init.json();
+      if (!init.ok) throw new Error(started.error ?? "Could not start the payment.");
+
+      if (started.mode === "paystack") {
+        if (started.alreadyPaid) {
+          addTicketRef(booked.ref);
+          clearBooking();
+          router.push(`/t/${booked.ref}`);
+          return;
+        }
+        window.location.href = started.authorizationUrl;
+        return; // the page leaves for Paystack
+      }
+
+      // Demo payment (no keys set)
+      await new Promise((r) => setTimeout(r, 1200));
+      const paid = await post(`/api/bookings/${booked.ref}/pay`, { sessionId });
+      const result = await paid.json();
+      if (!paid.ok) throw new Error(result.error ?? "Payment failed. Please try again.");
+
+      addTicketRef(booked.ref);
       clearBooking();
-      router.push("/tickets");
-    }, 1500);
+      router.push(`/t/${booked.ref}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setPaying(false);
+    }
   }
 
   return (
@@ -124,7 +148,7 @@ export default function CheckoutPage() {
             required
             type="email"
             className="field"
-            placeholder="Email (your ticket is sent here)"
+            placeholder="Email address"
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
           />
@@ -138,37 +162,34 @@ export default function CheckoutPage() {
           />
         </div>
 
-        <h2 className="mb-3 mt-8 font-bold">Payment method</h2>
-        <div className="space-y-2">
-          {methods.map((m) => (
-            <label
-              key={m.key}
-              className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 transition ${
-                method === m.key
-                  ? "border-brand bg-brand/10"
-                  : "border-white/15 bg-white/5 hover:bg-white/10"
-              }`}
-            >
-              <input
-                type="radio"
-                name="method"
-                className="accent-[#25f08c]"
-                checked={method === m.key}
-                onChange={() => setMethod(m.key)}
-              />
-              <div>
-                <div className="font-semibold">{m.label}</div>
-                <div className="text-xs text-white/60">{m.note}</div>
-              </div>
-            </label>
-          ))}
+        <h2 className="mb-3 mt-8 font-bold">Payment</h2>
+        <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+          <p className="text-sm text-white/80">
+            {mode === "paystack"
+              ? "You will finish paying on Paystack's secure page. Choose card, bank transfer or USSD there."
+              : "Pay with card, bank transfer or USSD."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {["Card", "Bank transfer", "USSD"].map((m) => (
+              <span key={m} className="chip !cursor-default">
+                {m}
+              </span>
+            ))}
+          </div>
         </div>
         <p className="mt-3 text-xs text-white/50">
-          Demo mode: no real payment is taken. Paystack or Flutterwave will be connected later.
+          No account needed. You get a ticket link and QR code right after paying.
+          {mode === "demo" && " Demo mode: no real payment is taken."}
         </p>
 
-        <button type="submit" disabled={paying} className="btn-primary mt-6 w-full">
-          {paying ? "Processing payment..." : "Pay now"}
+        {error && (
+          <p className="mt-4 rounded-xl border border-gold/40 bg-gold/10 p-3 text-sm text-gold">
+            {error}
+          </p>
+        )}
+
+        <button type="submit" disabled={paying || mode === null} className="btn-primary mt-6 w-full">
+          {paying ? "Processing payment..." : `Pay ${formatNaira(total)}`}
         </button>
       </form>
 

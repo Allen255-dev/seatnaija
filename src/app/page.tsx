@@ -118,7 +118,7 @@ export default function Home() {
                 the door.
               </p>
             </div>
-            <Link href="/account" className="btn-primary shrink-0">
+            <Link href="/partner" className="btn-primary shrink-0">
               List your cinema
             </Link>
           </div>

@@ -42,7 +42,8 @@ export default function Footer() {
               { href: "/movies", label: "Movies" },
               { href: "/cinemas", label: "Cinemas" },
               { href: "/tickets", label: "My tickets" },
-              { href: "/account", label: "Sign in" },
+              { href: "/find-ticket", label: "Find my ticket" },
+              { href: "/portal", label: "Cinema portal" },
             ]}
           />
           <Col

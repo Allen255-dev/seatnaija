@@ -8,45 +8,47 @@ import {
   useState,
   ReactNode,
 } from "react";
-import { Ticket } from "@/types";
 
-type Booking = { showtimeId: string; seats: string[] } | null;
+type Booking = { showtimeId: string; seats: string[]; expiresAt: number } | null;
 
 type BookingCtx = {
   hydrated: boolean;
   booking: Booking;
-  tickets: Ticket[];
-  startBooking: (showtimeId: string, seats: string[]) => void;
+  ticketRefs: string[];
+  startBooking: (showtimeId: string, seats: string[], expiresAt: number) => void;
   clearBooking: () => void;
-  addTicket: (ticket: Ticket) => void;
+  addTicketRef: (ref: string) => void;
 };
 
 const Ctx = createContext<BookingCtx | null>(null);
 const BOOKING_KEY = "seatnaija:booking";
-const TICKETS_KEY = "seatnaija:tickets";
+const REFS_KEY = "seatnaija:ticketRefs";
 
 export function BookingProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [booking, setBooking] = useState<Booking>(null);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [ticketRefs, setTicketRefs] = useState<string[]>([]);
 
   useEffect(() => {
     try {
       const b = sessionStorage.getItem(BOOKING_KEY);
       if (b) setBooking(JSON.parse(b));
-      const t = localStorage.getItem(TICKETS_KEY);
-      if (t) setTickets(JSON.parse(t));
+      const r = localStorage.getItem(REFS_KEY);
+      if (r) setTicketRefs(JSON.parse(r));
     } catch {}
     setHydrated(true);
   }, []);
 
-  const startBooking = useCallback((showtimeId: string, seats: string[]) => {
-    const b = { showtimeId, seats };
-    setBooking(b);
-    try {
-      sessionStorage.setItem(BOOKING_KEY, JSON.stringify(b));
-    } catch {}
-  }, []);
+  const startBooking = useCallback(
+    (showtimeId: string, seats: string[], expiresAt: number) => {
+      const b = { showtimeId, seats, expiresAt };
+      setBooking(b);
+      try {
+        sessionStorage.setItem(BOOKING_KEY, JSON.stringify(b));
+      } catch {}
+    },
+    []
+  );
 
   const clearBooking = useCallback(() => {
     setBooking(null);
@@ -55,20 +57,19 @@ export function BookingProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, []);
 
-  const addTicket = useCallback(
-    (ticket: Ticket) => {
-      const next = [ticket, ...tickets];
-      setTickets(next);
+  const addTicketRef = useCallback((ref: string) => {
+    setTicketRefs((cur) => {
+      const next = [ref, ...cur.filter((r) => r !== ref)];
       try {
-        localStorage.setItem(TICKETS_KEY, JSON.stringify(next));
+        localStorage.setItem(REFS_KEY, JSON.stringify(next));
       } catch {}
-    },
-    [tickets]
-  );
+      return next;
+    });
+  }, []);
 
   return (
     <Ctx.Provider
-      value={{ hydrated, booking, tickets, startBooking, clearBooking, addTicket }}
+      value={{ hydrated, booking, ticketRefs, startBooking, clearBooking, addTicketRef }}
     >
       {children}
     </Ctx.Provider>
