@@ -1,11 +1,14 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { useSyncExternalStore } from "react";
 import { formatShowDate } from "@/utils/dates";
 
+const subscribe = () => () => {};
+
 export function useShowDate(offset: number): string {
-  const [text, setText] = useState("");
-  useEffect(() => {
-    setText(formatShowDate(offset));
-  }, [offset]);
-  return text;
+  return useSyncExternalStore(
+    subscribe,
+    () => formatShowDate(offset),
+    () => ""
+  );
 }

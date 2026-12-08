@@ -29,11 +29,8 @@ export async function POST(req: Request) {
     }
 
     const db = getDb();
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS cinema_leads (id INTEGER PRIMARY KEY AUTOINCREMENT, cinema TEXT, city TEXT, name TEXT, phone TEXT, email TEXT, created_at INTEGER)"
-    );
     db.prepare(
-      "INSERT INTO cinema_leads (cinema, city, name, phone, email, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+      "INSERT INTO cinema_leads (cinema, city, name, phone, email, status, created_at) VALUES (?, ?, ?, ?, ?, 'new', ?)"
     ).run(cinema, city, name, phone, email, Date.now());
 
     return NextResponse.json({ ok: true }, { status: 201 });

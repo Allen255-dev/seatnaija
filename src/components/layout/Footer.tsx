@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { cities } from "@/data/cinemas";
+import { listCities } from "@/lib/catalogService";
 
 function Col({ title, items }: { title: string; items: { href?: string; label: string }[] }) {
   return (
@@ -23,6 +23,7 @@ function Col({ title, items }: { title: string; items: { href?: string; label: s
 }
 
 export default function Footer() {
+  const cities = listCities();
   return (
     <footer className="mx-auto mt-24 max-w-6xl px-3 pb-6">
       <div className="glass rounded-3xl p-8 sm:p-10">
@@ -43,6 +44,7 @@ export default function Footer() {
               { href: "/cinemas", label: "Cinemas" },
               { href: "/tickets", label: "My tickets" },
               { href: "/find-ticket", label: "Find my ticket" },
+              { href: "/partner", label: "List your cinema" },
               { href: "/portal", label: "Cinema portal" },
             ]}
           />
@@ -52,7 +54,11 @@ export default function Footer() {
           />
           <Col
             title="Pay with"
-            items={[{ label: "Debit or credit card" }, { label: "Bank transfer" }, { label: "USSD" }]}
+            items={[
+              { label: "Debit or credit card" },
+              { label: "Bank transfer" },
+              { label: "USSD (*737# / *901#)" },
+            ]}
           />
         </div>
         <div className="mt-10 flex flex-col gap-2 border-t border-white/10 pt-6 text-xs text-white/45 sm:flex-row sm:justify-between">

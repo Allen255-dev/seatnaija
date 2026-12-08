@@ -2,7 +2,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { getDb } from "./db";
 import { markPaid } from "./bookingService";
 
-export const isPaystackMode = () => process.env.PAYMENT_MODE === "paystack";
+export const isPaystackMode = () =>
+  process.env.PAYMENT_MODE === "paystack" &&
+  (process.env.PAYSTACK_SECRET_KEY ?? "").startsWith("sk_");
+
 export const siteUrl = () =>
   (process.env.SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
 
@@ -115,6 +118,7 @@ export async function confirmReference(
     amount: number;
     currency: string;
     reference: string;
+    channel?: string;
   }>(`/transaction/verify/${encodeURIComponent(reference)}`);
 
   if (!v.ok || !v.data) {
@@ -141,7 +145,11 @@ export async function confirmReference(
     );
   }
 
-  const r = markPaid(ref, { provider: "paystack", providerRef: reference });
+  const r = markPaid(ref, {
+    provider: "paystack",
+    providerRef: reference,
+    paymentMethod: v.data.channel || "paystack",
+  });
   if (r.ok) return { ok: true, ref };
 
   if (r.conflicts && r.conflicts.length > 0) {

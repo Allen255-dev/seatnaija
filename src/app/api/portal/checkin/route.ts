@@ -9,10 +9,12 @@ export async function POST(req: Request) {
   return safe(async () => {
     const staff = await getStaff();
     if (!staff) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-    const { code, force } = await readJson(req);
+    const { code, force, undo } = await readJson(req);
     if (typeof code !== "string" || code.length > 300) {
       return NextResponse.json({ result: "invalid" }, { headers: noStore });
     }
-    return NextResponse.json(checkIn(staff, code, force === true), { headers: noStore });
+    return NextResponse.json(checkIn(staff, code, force === true, undo === true), {
+      headers: noStore,
+    });
   });
 }

@@ -2,22 +2,15 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { COOKIE, SESSION_MS, createSession, verifyPassword } from "@/lib/staffAuth";
 import { readJson, safe } from "@/lib/http";
+import { clientIp, createRateLimiter } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
-const hits = new Map<string, number[]>();
-function limited(key: string): boolean {
-  const now = Date.now();
-  const list = (hits.get(key) ?? []).filter((t) => now - t < 60_000);
-  list.push(now);
-  hits.set(key, list);
-  return list.length > 10;
-}
+const limited = createRateLimiter(10, 60_000);
 
 export async function POST(req: Request) {
   return safe(async () => {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-    if (limited(ip)) {
+    if (limited(clientIp(req))) {
       return NextResponse.json(
         { error: "Too many tries. Please wait a minute and try again." },
         { status: 429 }

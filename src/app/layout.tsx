@@ -19,15 +19,23 @@ const jakarta = Plus_Jakarta_Sans({
 export const metadata: Metadata = {
   title: "SeatNaija – Book Cinema Tickets in Nigeria",
   description: "Pick your movie, choose your seat, pay in naira.",
+  other: {
+    "color-scheme": "dark",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth" className={`${display.variable} ${jakarta.variable}`}>
       <body>
+        <a href="#main-content" className="skip-link visually-hidden">
+          Skip to main content
+        </a>
         <BookingProvider>
           <Navbar />
-          <main>{children}</main>
+          <main id="main-content" tabIndex={-1}>
+            {children}
+          </main>
           <Footer />
         </BookingProvider>
       </body>

@@ -1,10 +1,27 @@
-import { seatPrice } from "./seats";
+import { isVipSeat, seatPrice } from "./seats";
 
 export const FEE_PER_TICKET = 150;
 export const HOLD_MS = 10 * 60 * 1000;
 
-export function priceSeats(basePrice: number, seats: string[]) {
-  const subtotal = seats.reduce((sum, s) => sum + seatPrice(basePrice, s), 0);
+export function priceSeats(basePrice: number, seats: string[], discount = 0) {
+  let standardCount = 0;
+  let vipCount = 0;
+  const subtotal = seats.reduce((sum, s) => {
+    if (isVipSeat(s)) vipCount += 1;
+    else standardCount += 1;
+    return sum + seatPrice(basePrice, s);
+  }, 0);
   const fee = seats.length * FEE_PER_TICKET;
-  return { subtotal, fee, total: subtotal + fee };
+  const appliedDiscount = Math.min(Math.max(0, Math.round(discount)), subtotal + fee);
+  const total = Math.max(0, subtotal + fee - appliedDiscount);
+  return {
+    subtotal,
+    fee,
+    discount: appliedDiscount,
+    total,
+    standardCount,
+    vipCount,
+    standardPrice: basePrice,
+    vipPrice: seatPrice(basePrice, "I1"),
+  };
 }

@@ -1,3 +1,5 @@
+export type MovieStatus = "now-showing" | "coming-soon";
+
 export type Movie = {
   id: string;
   title: string;
@@ -6,8 +8,19 @@ export type Movie = {
   rating: string;
   language: string;
   synopsis: string;
-  status: "now-showing" | "coming-soon";
+  status: MovieStatus;
   gradient: string;
+  posterUrl?: string | null;
+  director?: string | null;
+  cast?: string[];
+  tagline?: string | null;
+  trailerNote?: string | null;
+  featured?: boolean;
+};
+
+export type City = {
+  name: string;
+  slug: string;
 };
 
 export type Cinema = {
@@ -20,31 +33,50 @@ export type Cinema = {
   amenities: string[];
   basePrice: number;
   gradient: string;
+  hallsCount?: number;
+  active?: boolean;
 };
+
+export type ShowtimeFormat = "2D" | "3D" | "IMAX";
 
 export type Showtime = {
   id: string;
   movieId: string;
   cinemaId: string;
-  day: number; // 0 = today, 1 = tomorrow, 2 = day after
+  day: number; // 0 = today, 1 = tomorrow, 2 = day after (or relative offset)
+  showDate?: string; // YYYY-MM-DD in Africa/Lagos
+  dateLabel?: string;
   time: string;
   hall: string;
-  format: "2D" | "3D";
+  format: ShowtimeFormat;
   price: number;
+  active?: boolean;
+  seatsLeft?: number;
+  capacity?: number;
 };
 
 export type Ticket = {
   ref: string;
+  showtimeId?: string;
   movieTitle: string;
   cinemaName: string;
   city: string;
   hall: string;
   format: string;
   dateLabel: string;
+  showDate?: string | null;
   time: string;
   seats: string[];
+  subtotal?: number;
+  fee?: number;
+  discount?: number;
+  promoCode?: string | null;
   total: number;
   name: string;
   email: string;
+  phone?: string;
+  paymentMethod?: string | null;
   purchasedAt: string;
+  checkedInAt?: number | null;
+  status?: string;
 };
