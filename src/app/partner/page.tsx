@@ -1,15 +1,28 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 
 export default function PartnerPage() {
-  const [form, setForm] = useState({ cinema: "", city: "", name: "", phone: "", email: "" });
+  const [form, setForm] = useState({
+    cinema: "",
+    city: "",
+    address: "",
+    name: "",
+    phone: "",
+    email: "",
+  });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!acceptedTerms) {
+      setError("Please accept the Terms & Conditions to continue.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -47,9 +60,35 @@ export default function PartnerPage() {
         <form onSubmit={submit} className="glass mt-8 space-y-3 rounded-3xl p-6 sm:p-8">
           <input required className="field" placeholder="Cinema name" value={form.cinema} onChange={set("cinema")} />
           <input required className="field" placeholder="City" value={form.city} onChange={set("city")} />
+          <input required className="field" placeholder="Physical cinema address (for verification)" value={form.address} onChange={set("address")} />
           <input required className="field" placeholder="Your name" value={form.name} onChange={set("name")} />
           <input required type="tel" className="field" placeholder="Phone number" value={form.phone} onChange={set("phone")} />
           <input type="email" className="field" placeholder="Email (optional)" value={form.email} onChange={set("email")} />
+
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-xs text-white/75">
+            <p className="font-semibold text-white">Partner Plan: ₦25,000 / month</p>
+            <p className="mt-1 text-white/60">
+              Only verified, existing cinemas may sell tickets online. Includes door QR scanning,
+              standing table box-office sales, and online seat maps.
+            </p>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-white/75">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-white/20 bg-white/10 accent-gold"
+            />
+            <span>
+              I confirm this is an existing, verifiable cinema and agree to the{" "}
+              <Link href="/terms" className="text-gold underline hover:text-gold/80">
+                Terms &amp; Conditions
+              </Link>{" "}
+              (including the ₦25,000/month subscription).
+            </span>
+          </label>
+
           <button disabled={loading} className="btn-primary w-full">
             {loading ? "Sending..." : "Send my details"}
           </button>

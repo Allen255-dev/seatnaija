@@ -43,7 +43,10 @@ export default function PortalHome() {
   }, []);
 
   useEffect(() => {
-    load("");
+    const t = setTimeout(() => {
+      void load("");
+    }, 0);
+    return () => clearTimeout(t);
   }, [load]);
 
   if (error) {

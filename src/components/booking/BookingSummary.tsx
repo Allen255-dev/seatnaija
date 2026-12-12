@@ -11,6 +11,8 @@ export default function BookingSummary({
   seats,
   subtotal,
   fee = 0,
+  discount = 0,
+  promoCode,
   children,
 }: {
   movie: Movie;
@@ -20,8 +22,11 @@ export default function BookingSummary({
   seats: string[];
   subtotal: number;
   fee?: number;
+  discount?: number;
+  promoCode?: string;
   children?: ReactNode;
 }) {
+  const finalTotal = Math.max(0, subtotal + fee - discount);
   return (
     <aside className="glass-strong rounded-2xl p-5">
       <div className="flex gap-4">
@@ -64,10 +69,16 @@ export default function BookingSummary({
             <span>{formatNaira(fee)}</span>
           </div>
         )}
+        {discount > 0 && (
+          <div className="mt-2 flex justify-between text-emerald-300">
+            <span>Promo{promoCode ? ` (${promoCode})` : ""}</span>
+            <span>-{formatNaira(discount)}</span>
+          </div>
+        )}
         <div className="mt-4 flex items-baseline justify-between border-t border-white/10 pt-4">
           <span className="font-semibold">Total</span>
           <span className="font-display text-2xl font-bold text-gold">
-            {formatNaira(subtotal + fee)}
+            {formatNaira(finalTotal)}
           </span>
         </div>
       </div>

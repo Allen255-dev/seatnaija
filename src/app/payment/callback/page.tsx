@@ -15,9 +15,11 @@ export default function PaymentCallbackPage() {
     const params = new URLSearchParams(window.location.search);
     const reference = params.get("reference") || params.get("trxref") || "";
     if (!reference) {
-      setFailed(true);
-      setMessage("We could not find a payment reference.");
-      return;
+      const t = setTimeout(() => {
+        setFailed(true);
+        setMessage("We could not find a payment reference.");
+      }, 0);
+      return () => clearTimeout(t);
     }
 
     let cancelled = false;

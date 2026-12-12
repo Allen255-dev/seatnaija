@@ -48,9 +48,14 @@ export default function BookingFlow({
   }, [showtime.id]);
 
   useEffect(() => {
-    refresh();
+    const init = setTimeout(() => {
+      void refresh();
+    }, 0);
     const t = setInterval(refresh, 8000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(init);
+      clearInterval(t);
+    };
   }, [refresh]);
 
   const subtotal = priceSeats(showtime.price, selected).subtotal;

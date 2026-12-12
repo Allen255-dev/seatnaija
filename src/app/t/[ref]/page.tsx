@@ -18,13 +18,13 @@ export default function TicketPage() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setUrl(window.location.href);
     let off = false;
     fetch(`/api/bookings/${encodeURIComponent(ref)}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error("missing");
         const d = await r.json();
         if (off) return;
+        setUrl(window.location.href);
         if (d.ticket.status !== "paid") {
           setState("missing");
           return;

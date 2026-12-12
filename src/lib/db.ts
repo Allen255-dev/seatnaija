@@ -23,7 +23,10 @@ const g = globalThis as unknown as { __seatnaijaDb?: DB };
 
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
   PRAGMA busy_timeout = 5000;
+  PRAGMA cache_size = -64000;
+  PRAGMA temp_store = MEMORY;
 
   CREATE TABLE IF NOT EXISTS holds (
     showtime_id TEXT NOT NULL,
@@ -33,6 +36,7 @@ const SCHEMA = `
     PRIMARY KEY (showtime_id, seat)
   );
   CREATE INDEX IF NOT EXISTS idx_holds_session ON holds (session_id, showtime_id);
+  CREATE INDEX IF NOT EXISTS idx_holds_expires ON holds (expires_at);
 
   CREATE TABLE IF NOT EXISTS bookings (
     ref TEXT PRIMARY KEY,

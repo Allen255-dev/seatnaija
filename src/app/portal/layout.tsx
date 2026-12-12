@@ -61,6 +61,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         <div className="flex flex-wrap items-center gap-2">
           {tab("/portal", "Overview")}
           {tab("/portal/scan", "Scan tickets")}
+          {tab("/portal/box-office", "Standing table")}
           <button onClick={signOut} className="chip">
             Sign out
           </button>

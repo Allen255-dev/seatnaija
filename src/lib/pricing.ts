@@ -1,7 +1,13 @@
 import { isVipSeat, seatPrice } from "./seats";
 
-export const FEE_PER_TICKET = 150;
+export const FEE_PER_TICKET = 1000;
+export const MIN_COMPANY_SHARE_PER_TICKET = 500;
+export const MIN_MONTHLY_SUBSCRIPTION = 25000;
 export const HOLD_MS = 10 * 60 * 1000;
+
+export function displayTicketPrice(basePrice: number) {
+  return basePrice + FEE_PER_TICKET;
+}
 
 export function priceSeats(basePrice: number, seats: string[], discount = 0) {
   let standardCount = 0;

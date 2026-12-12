@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBooking } from "@/context/BookingContext";
@@ -18,8 +19,13 @@ export default function NavbarClient({
 }) {
   const pathname = usePathname();
   const { hydrated, ticketRefs, booking } = useBooking();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
   const ticketCount = hydrated ? ticketRefs.length : 0;
-  const hasHold = hydrated && booking && booking.expiresAt > Date.now();
+  const hasHold = hydrated && booking && booking.expiresAt > now;
 
   const isActive = (href: string) => {
     if (href.startsWith("/#")) return false;

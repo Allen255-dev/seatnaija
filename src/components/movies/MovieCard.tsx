@@ -11,11 +11,8 @@ export default function MovieCard({
   minPrice?: number | null;
 }) {
   return (
-    <Link href={`/movies/${movie.id}`} className="group block">
-      <Poster
-        movie={movie}
-        className="group-hover:-translate-y-1.5 group-hover:border-brand/60 group-hover:shadow-[0_20px_50px_rgba(37,240,140,0.2)]"
-      />
+    <Link href={`/movies/${movie.id}`} className="block">
+      <Poster movie={movie} />
       <div className="mt-3 px-0.5">
         <p className="truncate text-sm text-white/70">{movie.genres.join(" • ")}</p>
         <div className="mt-0.5 flex items-center justify-between text-sm">

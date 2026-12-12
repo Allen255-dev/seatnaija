@@ -14,11 +14,7 @@ export default function TicketsPage() {
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (ticketRefs.length === 0) {
-      setTickets([]);
-      return;
-    }
+    if (!hydrated || ticketRefs.length === 0) return;
     let cancelled = false;
     fetch(`/api/bookings?refs=${ticketRefs.join(",")}`, { cache: "no-store" })
       .then((r) => r.json())
@@ -35,6 +31,8 @@ export default function TicketsPage() {
     };
   }, [hydrated, ticketRefs]);
 
+  const displayTickets = hydrated && ticketRefs.length === 0 ? [] : tickets;
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-4xl font-extrabold tracking-tight">My tickets</h1>
@@ -44,9 +42,9 @@ export default function TicketsPage() {
         <p className="mt-8 rounded-xl border border-gold/40 bg-gold/10 p-4 text-sm text-gold">
           Could not load your tickets. Check your connection and refresh the page.
         </p>
-      ) : tickets === null ? (
+      ) : displayTickets === null ? (
         <p className="mt-8 text-white/60">Loading your tickets...</p>
-      ) : tickets.length === 0 ? (
+      ) : displayTickets.length === 0 ? (
         <div className="glass mt-8 rounded-2xl p-10 text-center">
           <p className="text-white/80">You have no tickets yet.</p>
           <Link href="/movies" className="btn-primary mt-5">
@@ -55,7 +53,7 @@ export default function TicketsPage() {
         </div>
       ) : (
         <div className="mt-8 space-y-5">
-          {tickets.map((t) => (
+          {displayTickets.map((t) => (
             <TicketCard key={t.ref} ticket={t} />
           ))}
         </div>

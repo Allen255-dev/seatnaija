@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useBooking } from "@/context/BookingContext";
 import { useShowDate } from "@/hooks/useShowDate";
-import { getCinema, getMovie, getShowtime } from "@/lib/api";
+import type { Cinema, Movie, Showtime } from "@/types";
 import { priceSeats } from "@/lib/pricing";
 import { getSessionId } from "@/lib/session";
 import { formatNaira } from "@/utils/formatNaira";
@@ -19,11 +19,46 @@ export default function CheckoutPage() {
   const [form, setForm] = useState({ name: "", email: "", phone: "" });
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [promoApplying, setPromoApplying] = useState(false);
+  const [promoError, setPromoError] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    description: string;
+    discount: number;
+  } | null>(null);
+  const [details, setDetails] = useState<{
+    showtime: Showtime;
+    movie: Movie;
+    cinema: Cinema;
+  } | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
 
-  const showtime = booking ? getShowtime(booking.showtimeId) : undefined;
-  const movie = showtime ? getMovie(showtime.movieId) : undefined;
-  const cinema = showtime ? getCinema(showtime.cinemaId) : undefined;
+  const activeDetails = details?.showtime.id === booking?.showtimeId ? details : null;
+  const showtime = activeDetails?.showtime;
+  const movie = activeDetails?.movie;
+  const cinema = activeDetails?.cinema;
   const dateText = useShowDate(showtime?.day ?? 0);
+
+  useEffect(() => {
+    const showtimeId = booking?.showtimeId;
+    if (!showtimeId) return;
+    let cancelled = false;
+    fetch(`/api/showtimes/${encodeURIComponent(showtimeId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.showtime && d?.movie && d?.cinema) {
+          setDetails({ showtime: d.showtime, movie: d.movie, cinema: d.cinema });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDetails(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [booking?.showtimeId]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -37,7 +72,7 @@ export default function CheckoutPage() {
       .catch(() => {});
   }, []);
 
-  if (!hydrated) {
+  if (!hydrated || (booking && loadingDetails)) {
     return <p className="px-4 py-24 text-center text-white/60">Loading...</p>;
   }
 
@@ -70,8 +105,39 @@ export default function CheckoutPage() {
   }
 
   const { subtotal, fee, total } = priceSeats(showtime.price, booking.seats);
+  const discount = appliedPromo?.discount ?? 0;
+  const finalTotal = Math.max(0, total - discount);
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
+
+  async function handleApplyPromo() {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoError("");
+    setPromoApplying(true);
+    try {
+      const res = await fetch("/api/promos/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, subtotal }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPromoError(data.error ?? "Invalid promo code.");
+        setAppliedPromo(null);
+      } else {
+        setAppliedPromo({
+          code: data.code,
+          description: data.description,
+          discount: data.discount,
+        });
+      }
+    } catch {
+      setPromoError("Could not validate promo code.");
+    } finally {
+      setPromoApplying(false);
+    }
+  }
 
   async function handlePay(e: React.FormEvent) {
     e.preventDefault();
@@ -91,6 +157,7 @@ export default function CheckoutPage() {
         showtimeId: booking.showtimeId,
         sessionId,
         ...form,
+        promoCode: appliedPromo?.code,
       });
       const booked = await created.json();
       if (!created.ok) throw new Error(booked.error ?? "Could not create your booking.");
@@ -162,6 +229,45 @@ export default function CheckoutPage() {
           />
         </div>
 
+        <h2 className="mb-3 mt-8 font-bold">Promo code</h2>
+        {appliedPromo ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm">
+            <div>
+              <p className="font-semibold text-emerald-300">{appliedPromo.code}</p>
+              <p className="text-xs text-white/70">{appliedPromo.description}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAppliedPromo(null);
+                setPromoInput("");
+                setPromoError("");
+              }}
+              className="text-xs font-medium text-white/60 hover:text-white"
+            >
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              className="field flex-1 uppercase"
+              placeholder="Enter promo code"
+              value={promoInput}
+              onChange={(e) => setPromoInput(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={promoApplying || !promoInput.trim()}
+              onClick={handleApplyPromo}
+              className="btn-ghost shrink-0"
+            >
+              {promoApplying ? "Applying..." : "Apply"}
+            </button>
+          </div>
+        )}
+        {promoError && <p className="mt-2 text-xs text-gold">{promoError}</p>}
+
         <h2 className="mb-3 mt-8 font-bold">Payment</h2>
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="text-sm text-white/80">
@@ -189,7 +295,7 @@ export default function CheckoutPage() {
         )}
 
         <button type="submit" disabled={paying || mode === null} className="btn-primary mt-6 w-full">
-          {paying ? "Processing payment..." : `Pay ${formatNaira(total)}`}
+          {paying ? "Processing payment..." : `Pay ${formatNaira(finalTotal)}`}
         </button>
       </form>
 
@@ -202,6 +308,8 @@ export default function CheckoutPage() {
           seats={booking.seats}
           subtotal={subtotal}
           fee={fee}
+          discount={discount}
+          promoCode={appliedPromo?.code}
         />
         <Link
           href={`/booking/${showtime.id}`}
