@@ -1,3 +1,4 @@
+import { randomBytes, scryptSync } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cities as seedCities } from "@/data/cinemas";
@@ -277,7 +278,25 @@ function open(): DB {
   ensureColumn(db, "staff", "is_owner", "is_owner INTEGER NOT NULL DEFAULT 0");
 
   seedCatalog(db);
+  bootstrapAdmin(db);
   return db;
+}
+
+function bootstrapAdmin(db: DB) {
+  const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || "";
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) return;
+  const hasAdmin = db.prepare("SELECT 1 FROM staff WHERE role = 'admin' LIMIT 1").get();
+  if (hasAdmin) return;
+  const existing = db.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(email);
+  if (existing) return;
+  const name = (process.env.ADMIN_NAME || "SeatNaija Owner").trim().slice(0, 80) || "SeatNaija Owner";
+  const salt = randomBytes(16).toString("hex");
+  const hash = `scrypt$${salt}$${scryptSync(password, salt, 64).toString("hex")}`;
+  db.prepare(
+    `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
+     VALUES (?, ?, ?, 'admin', NULL, 1, ?)`
+  ).run(email, name, hash, Date.now());
 }
 
 export function getDb(): DB {
