@@ -58,7 +58,7 @@ export default function BookingFlow({
     };
   }, [refresh]);
 
-  const subtotal = priceSeats(showtime.price, selected).subtotal;
+  const { subtotal, fee } = priceSeats(showtime.price, selected);
 
   function toggle(id: string) {
     setError("");
@@ -120,6 +120,7 @@ export default function BookingFlow({
           dateText={dateText}
           seats={selected}
           subtotal={subtotal}
+          fee={fee}
         >
           {error && (
             <p className="mb-3 rounded-xl border border-gold/40 bg-gold/10 p-3 text-sm text-gold">

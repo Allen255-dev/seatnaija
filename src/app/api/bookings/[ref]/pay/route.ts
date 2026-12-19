@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isValidSessionId, markPaid } from "@/lib/bookingService";
+import { sendTicketEmail } from "@/lib/email";
 import { isPaystackMode } from "@/lib/paystack";
 import { readJson, safe } from "@/lib/http";
 
@@ -27,6 +28,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ ref: string }>
     if (!r.ok) {
       return NextResponse.json({ error: r.error, conflicts: r.conflicts }, { status: r.status });
     }
+    void sendTicketEmail({
+      to: r.ticket.email,
+      name: r.ticket.name,
+      ref: r.ticket.ref,
+      movieTitle: r.ticket.movieTitle,
+      cinemaName: r.ticket.cinemaName,
+      dateLabel: r.ticket.dateLabel,
+      time: r.ticket.time,
+      seats: r.ticket.seats,
+      total: r.ticket.total,
+    });
     return NextResponse.json({ ticket: r.ticket });
   });
 }

@@ -11,6 +11,7 @@ export type Staff = {
   name: string;
   role: "admin" | "cinema";
   cinemaId: string | null;
+  isOwner: boolean;
 };
 
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -51,7 +52,7 @@ export async function getStaff(): Promise<Staff | null> {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const row = getDb()
     .prepare(
-      `SELECT s.id, s.email, s.name, s.role, s.cinema_id
+      `SELECT s.id, s.email, s.name, s.role, s.cinema_id, s.is_owner
        FROM staff_sessions x JOIN staff s ON s.id = x.staff_id
        WHERE x.token_hash = ? AND x.expires_at > ?`
     )
@@ -63,5 +64,6 @@ export async function getStaff(): Promise<Staff | null> {
     name: String(row.name),
     role: row.role === "admin" ? "admin" : "cinema",
     cinemaId: row.cinema_id ? String(row.cinema_id) : null,
+    isOwner: Number(row.is_owner ?? 0) === 1,
   };
 }

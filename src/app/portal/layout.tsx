@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-type Me = { staff: { name: string; role: string } };
+type Me = { staff: { name: string; role: string; isOwner?: boolean } };
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -55,13 +55,20 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         <div>
           <p className="font-display text-lg font-bold">Cinema portal</p>
           <p className="text-xs text-white/50">
-            {me.staff.name}, {me.staff.role === "admin" ? "admin" : "cinema staff"}
+            {me.staff.name},{" "}
+            {me.staff.role === "admin"
+              ? "platform admin"
+              : me.staff.isOwner
+              ? "cinema admin"
+              : "cinema staff"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {tab("/portal", "Overview")}
-          {tab("/portal/scan", "Scan tickets")}
+          {tab("/portal/schedule", "Movies & Times")}
           {tab("/portal/box-office", "Standing table")}
+          {tab("/portal/scan", "Scan tickets")}
+          {tab("/portal/manage", "Settings")}
           <button onClick={signOut} className="chip">
             Sign out
           </button>

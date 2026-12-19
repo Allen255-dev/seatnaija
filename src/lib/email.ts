@@ -1,0 +1,209 @@
+import type { PartnerApplicationEmail } from "@/types";
+import { getDb } from "./db";
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export async function sendTicketEmail(params: {
+  to: string;
+  name: string;
+  ref: string;
+  movieTitle: string;
+  cinemaName: string;
+  dateLabel: string;
+  time: string;
+  seats: string[];
+  total: number;
+}) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !params.to || params.to === "boxoffice@seatnaija.ng") {
+    return { sent: false as const, reason: "skipped" as const };
+  }
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng";
+  const ticketUrl = `${baseUrl}/t/${encodeURIComponent(params.ref)}`;
+  const from = process.env.EMAIL_FROM || "SeatNaija <tickets@seatnaija.ng>";
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [params.to],
+        subject: `Your SeatNaija Ticket: ${params.movieTitle} (${params.ref})`,
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0f17;color:#f8fafc;border-radius:16px;">
+            <h2 style="margin:0 0 8px;color:#f5c451;">SeatNaija Ticket Confirmed</h2>
+            <p style="margin:0 0 16px;color:#cbd5e1;">Hi ${params.name}, your seats are confirmed.</p>
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:16px;">
+              <p style="margin:4px 0;"><strong>Movie:</strong> ${params.movieTitle}</p>
+              <p style="margin:4px 0;"><strong>Cinema:</strong> ${params.cinemaName}</p>
+              <p style="margin:4px 0;"><strong>When:</strong> ${params.dateLabel} at ${params.time}</p>
+              <p style="margin:4px 0;"><strong>Seats:</strong> ${params.seats.join(", ")}</p>
+              <p style="margin:4px 0;"><strong>Total Paid:</strong> ₦${params.total.toLocaleString("en-NG")}</p>
+              <p style="margin:4px 0;"><strong>Reference:</strong> ${params.ref}</p>
+            </div>
+            <a href="${ticketUrl}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+              Open QR Ticket
+            </a>
+          </div>
+        `,
+      }),
+    });
+    return { sent: res.ok };
+  } catch {
+    return { sent: false as const, reason: "network" as const };
+  }
+}
+
+export async function sendPartnerOnboardingEmail(app: PartnerApplicationEmail) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    return { sent: false as const, reason: "skipped" as const };
+  }
+
+  const envRecipient = (process.env.PARTNER_NOTIFY_EMAIL || process.env.ADMIN_EMAIL || "").trim();
+  let recipients = envRecipient
+    ? envRecipient
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  if (recipients.length === 0) {
+    const adminRows = getDb()
+      .prepare("SELECT email FROM staff WHERE role = 'admin'")
+      .all() as { email?: unknown }[];
+    recipients = adminRows
+      .map((r) => String(r.email ?? "").trim())
+      .filter((email) => email.includes("@") && !email.endsWith(".local"));
+  }
+
+  if (recipients.length === 0) {
+    return { sent: false as const, reason: "no_recipient" as const };
+  }
+
+  const baseUrl = process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng";
+  const portalUrl = `${baseUrl.replace(/\/$/, "")}/portal/manage`;
+  const from = process.env.EMAIL_FROM || "SeatNaija <tickets@seatnaija.ng>";
+  const e = escapeHtml;
+
+  const branchesHtml = app.branches
+    .map(
+      (b, idx) =>
+        `<li><strong>Branch ${idx + 1}: ${e(b.name)}</strong> — ${e(b.address)}, ${e(b.area)}, ${e(b.city)}${
+          b.mapsUrl ? ` (<a href="${e(b.mapsUrl)}" style="color:#f5c451;">Map/Site</a>)` : ""
+        }</li>`
+    )
+    .join("");
+
+  const hallsHtml = app.halls
+    .map(
+      (h) =>
+        `<tr>
+          <td style="padding:6px;border-bottom:1px solid #233044;">${e(h.branchName || "-")}</td>
+          <td style="padding:6px;border-bottom:1px solid #233044;">${e(h.name)}</td>
+          <td style="padding:6px;border-bottom:1px solid #233044;">${h.totalSeats}</td>
+          <td style="padding:6px;border-bottom:1px solid #233044;">${e(h.rows)} (${h.seatsPerRow}/row)</td>
+          <td style="padding:6px;border-bottom:1px solid #233044;">VIP: ${e(h.vipRows || "None")}</td>
+          <td style="padding:6px;border-bottom:1px solid #233044;">${e(h.aisles || "None")}</td>
+        </tr>`
+    )
+    .join("");
+
+  const scannersHtml = app.scanners
+    .map((s) => `<li>${e(s.name)} — ${e(s.email)} · ${e(s.phone)}</li>`)
+    .join("");
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: recipients,
+        subject: `New Cinema Partner Application: ${app.registeredBusinessName} (#${app.leadId})`,
+        html: `
+          <div style="font-family:sans-serif;max-width:680px;margin:0 auto;padding:24px;background:#0b0f17;color:#f8fafc;border-radius:16px;">
+            <h2 style="margin:0 0 8px;color:#f5c451;">New Cinema Partnership Application (#${app.leadId})</h2>
+            <p style="margin:0 0 16px;color:#cbd5e1;">Submitted for your verification.</p>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Business &amp; CAC</h3>
+              <p style="margin:4px 0;"><strong>Registered Business Name:</strong> ${e(app.registeredBusinessName)}</p>
+              <p style="margin:4px 0;"><strong>CAC Number:</strong> ${e(app.cacNumber)}</p>
+              <p style="margin:4px 0;"><strong>Business Phone / Email:</strong> ${e(app.businessPhone)} · ${e(app.businessEmail)}</p>
+              <p style="margin:4px 0;"><strong>CAC Certificate:</strong> ${e(app.cacCertificateName)}</p>
+              <p style="margin:4px 0;"><strong>Signed Agreement:</strong> ${e(app.signedAgreementName)}</p>
+            </div>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Key People</h3>
+              <p style="margin:4px 0;"><strong>Owner / Director:</strong> ${e(app.ownerName)} · ${e(app.ownerPhone)} · ${e(app.ownerEmail)}</p>
+              <p style="margin:4px 0;"><strong>Main Contact:</strong> ${e(app.contactName)} · ${e(app.contactPhone)} · ${e(app.contactEmail)}</p>
+              <p style="margin:4px 0;"><strong>Agreement Signatory:</strong> ${e(app.signatoryName)} (${e(app.signatoryRole)}) · ${e(app.signatoryPhone)} · ${e(app.signatoryEmail)}</p>
+            </div>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Settlement Bank Account</h3>
+              <p style="margin:4px 0;"><strong>Bank:</strong> ${e(app.bankName)}</p>
+              <p style="margin:4px 0;"><strong>Account Number:</strong> ${e(app.accountNumber)}</p>
+              <p style="margin:4px 0;"><strong>Account Name:</strong> ${e(app.accountName)}</p>
+            </div>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Cinema Branches (${app.branches.length})</h3>
+              <ul style="margin:0;padding-left:18px;">${branchesHtml}</ul>
+            </div>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Halls (${app.halls.length})</h3>
+              <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;">
+                <thead>
+                  <tr style="color:#94a3b8;">
+                    <th style="padding:6px;border-bottom:1px solid #233044;">Branch</th>
+                    <th style="padding:6px;border-bottom:1px solid #233044;">Hall</th>
+                    <th style="padding:6px;border-bottom:1px solid #233044;">Seats</th>
+                    <th style="padding:6px;border-bottom:1px solid #233044;">Layout</th>
+                    <th style="padding:6px;border-bottom:1px solid #233044;">VIP</th>
+                    <th style="padding:6px;border-bottom:1px solid #233044;">Aisles</th>
+                  </tr>
+                </thead>
+                <tbody>${hallsHtml}</tbody>
+              </table>
+            </div>
+
+            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:16px;">
+              <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Operations &amp; Scanning Staff</h3>
+              <p style="margin:4px 0;"><strong>Ticket Prices:</strong> ${e(app.ticketPrices)}</p>
+              <p style="margin:4px 0;"><strong>Usual Showtimes:</strong> ${e(app.usualShowtimes)}</p>
+              <p style="margin:4px 0;"><strong>Online Seat Allocation:</strong> ${e(app.onlineSeatsAllocation)}</p>
+              <p style="margin:8px 0 4px;"><strong>Scanning Staff:</strong></p>
+              <ul style="margin:0;padding-left:18px;">${scannersHtml}</ul>
+            </div>
+
+            <a href="${portalUrl}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+              Review &amp; Download Documents in Admin Portal
+            </a>
+          </div>
+        `,
+      }),
+    });
+    return { sent: res.ok };
+  } catch {
+    return { sent: false as const, reason: "network" as const };
+  }
+}

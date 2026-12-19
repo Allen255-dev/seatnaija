@@ -15,10 +15,21 @@ type Show = {
   checkedIn: number;
   capacity: number;
 };
-type Lead = { cinema: string; city: string; name: string; phone: string; email: string; created_at: number };
+type Lead = {
+  id: number;
+  cinema: string;
+  registered_business_name?: string;
+  cac_number?: string;
+  city: string;
+  name: string;
+  phone: string;
+  email: string;
+  created_at: number;
+};
 type Overview = {
   role: "admin" | "cinema";
-  cinema: { id: string; name: string; city: string };
+  isOwner?: boolean;
+  cinema: { id: string; name: string; city: string; active: boolean; verified: boolean };
   cinemas: { id: string; name: string; city: string }[];
   totals: { tickets: number; sales: number; checkedIn: number };
   shows: Show[];
@@ -64,10 +75,21 @@ export default function PortalHome() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold sm:text-4xl">{data.cinema.name}</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-3xl font-bold sm:text-4xl">{data.cinema.name}</h1>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                data.cinema.verified && data.cinema.active
+                  ? "border border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                  : "border border-gold/40 bg-gold/10 text-gold"
+              }`}
+            >
+              {data.cinema.verified && data.cinema.active ? "Verified & Live" : "Pending verification"}
+            </span>
+          </div>
           <p className="text-white/55">{data.cinema.city}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {data.cinemas.length > 1 && (
             <select
               value={cinemaId}
@@ -82,11 +104,32 @@ export default function PortalHome() {
               ))}
             </select>
           )}
+          <Link href="/portal/schedule" className="btn-ghost btn-sm">
+            + Add movie / time
+          </Link>
+          <Link href="/portal/box-office" className="btn-ghost btn-sm">
+            Standing table
+          </Link>
           <Link href="/portal/scan" className="btn-primary btn-sm">
             Scan tickets
           </Link>
         </div>
       </div>
+
+      {(!data.cinema.verified || !data.cinema.active) && (
+        <div className="mt-5 rounded-2xl border border-gold/40 bg-gold/10 p-4 text-sm text-gold">
+          <p className="font-semibold">Cinema verification &amp; subscription required to sell online</p>
+          <p className="mt-1 text-white/80">
+            You can upload movies, publish showtimes, and add staff right now. Public ticket sales
+            will go live once our team verifies your cinema details and your ₦25,000/month
+            subscription is active in{" "}
+            <Link href="/portal/manage" className="font-semibold text-gold underline">
+              Settings &amp; Billing
+            </Link>
+            .
+          </p>
+        </div>
+      )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (
@@ -135,13 +178,19 @@ export default function PortalHome() {
 
       {data.role === "admin" && (
         <>
-          <h2 className="mt-12 text-2xl font-bold">Cinema sign-up requests</h2>
+          <div className="mt-12 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-2xl font-bold">Cinema sign-up requests</h2>
+            <Link href="/portal/manage" className="text-sm text-gold underline">
+              Review full applications &amp; documents →
+            </Link>
+          </div>
           <div className="mt-4 space-y-3">
             {data.leads.length === 0 && <p className="text-white/55">No requests yet.</p>}
-            {data.leads.map((l, i) => (
-              <div key={i} className="glass rounded-2xl p-4 text-sm">
+            {data.leads.map((l) => (
+              <div key={l.id} className="glass rounded-2xl p-4 text-sm">
                 <p className="font-bold">
-                  {l.cinema}, {l.city}
+                  #{l.id} · {l.registered_business_name || l.cinema}, {l.city}
+                  {l.cac_number ? ` · CAC: ${l.cac_number}` : ""}
                 </p>
                 <p className="text-white/65">
                   {l.name}, {l.phone}

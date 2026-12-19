@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Movie, Showtime } from "@/types";
 import Poster from "@/components/movies/Poster";
 import { formatNaira } from "@/utils/formatNaira";
+import { displayTicketPrice } from "@/lib/pricing";
 
 export default function CinemaSchedule({
   movies,
@@ -100,7 +101,7 @@ export default function CinemaSchedule({
                     >
                       <div className="font-bold">{s.time}</div>
                       <div className="text-[11px] text-gold">
-                        {s.format} • {formatNaira(s.price)}
+                        {s.format} • {formatNaira(displayTicketPrice(s.price))}
                       </div>
                       <div className="text-[10px] text-brand/85">{left} left</div>
                     </Link>

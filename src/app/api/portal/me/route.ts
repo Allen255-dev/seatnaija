@@ -11,7 +11,13 @@ export async function GET() {
     if (!staff) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
     return NextResponse.json(
       {
-        staff: { name: staff.name, email: staff.email, role: staff.role, cinemaId: staff.cinemaId },
+        staff: {
+          name: staff.name,
+          email: staff.email,
+          role: staff.role,
+          cinemaId: staff.cinemaId,
+          isOwner: staff.isOwner,
+        },
         cinemas: allowedCinemas(staff).map((c) => ({ id: c.id, name: c.name, city: c.city })),
       },
       { headers: noStore }

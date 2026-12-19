@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getDb } from "./db";
 import { markPaid } from "./bookingService";
+import { sendTicketEmail } from "./email";
 
 export const isPaystackMode = () =>
   process.env.PAYMENT_MODE === "paystack" &&
@@ -84,6 +85,17 @@ export async function initializePayment(
     "UPDATE holds SET expires_at = ? WHERE showtime_id = ? AND session_id = ?"
   ).run(now + 20 * 60 * 1000, showtimeId, sessionId);
 
+  const cinemaRow = db
+    .prepare(
+      `SELECT c.paystack_subaccount
+       FROM showtimes s JOIN cinemas c ON c.id = s.cinema_id
+       WHERE s.id = ?`
+    )
+    .get(showtimeId);
+  const rawSub = cinemaRow?.paystack_subaccount ? String(cinemaRow.paystack_subaccount) : "";
+  const subaccount = rawSub && !rawSub.startsWith("ACCT_DEMO_") ? rawSub : undefined;
+  const splitChargeKobo = Math.min(Number(b.total), Math.max(0, Number(b.fee))) * 100;
+
   const reference = `${ref}.${now.toString(36)}`;
   const r = await paystack<{ authorization_url: string }>("/transaction/initialize", {
     method: "POST",
@@ -94,6 +106,13 @@ export async function initializePayment(
       reference,
       callback_url: `${siteUrl()}/payment/callback`,
       metadata: { booking_ref: ref, customer_name: String(b.name) },
+      ...(subaccount
+        ? {
+            subaccount,
+            transaction_charge: splitChargeKobo,
+            bearer: "account",
+          }
+        : {}),
     },
   });
   if (!r.ok || !r.data?.authorization_url) {
@@ -150,7 +169,20 @@ export async function confirmReference(
     providerRef: reference,
     paymentMethod: v.data.channel || "paystack",
   });
-  if (r.ok) return { ok: true, ref };
+  if (r.ok) {
+    void sendTicketEmail({
+      to: r.ticket.email,
+      name: r.ticket.name,
+      ref: r.ticket.ref,
+      movieTitle: r.ticket.movieTitle,
+      cinemaName: r.ticket.cinemaName,
+      dateLabel: r.ticket.dateLabel,
+      time: r.ticket.time,
+      seats: r.ticket.seats,
+      total: r.ticket.total,
+    });
+    return { ok: true, ref };
+  }
 
   if (r.conflicts && r.conflicts.length > 0) {
     // Money was taken but the seats are gone: flag it so we can refund.

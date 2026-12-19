@@ -80,3 +80,56 @@ export type Ticket = {
   checkedInAt?: number | null;
   status?: string;
 };
+
+export type PartnerBranch = {
+  name: string;
+  city: string;
+  area: string;
+  address: string;
+  mapsUrl?: string;
+};
+
+export type PartnerHall = {
+  branchName: string;
+  name: string;
+  totalSeats: number;
+  rows: string;
+  seatsPerRow: number;
+  vipRows: string;
+  aisles: string;
+};
+
+export type PartnerScanner = {
+  name: string;
+  email: string;
+  phone: string;
+};
+
+export type PartnerApplicationEmail = {
+  leadId: number;
+  registeredBusinessName: string;
+  cacNumber: string;
+  businessPhone: string;
+  businessEmail: string;
+  ownerName: string;
+  ownerPhone: string;
+  ownerEmail: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
+  signatoryName: string;
+  signatoryRole: string;
+  signatoryPhone: string;
+  signatoryEmail: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  branches: PartnerBranch[];
+  halls: PartnerHall[];
+  ticketPrices: string;
+  usualShowtimes: string;
+  onlineSeatsAllocation: string;
+  scanners: PartnerScanner[];
+  cacCertificateName: string;
+  signedAgreementName: string;
+};

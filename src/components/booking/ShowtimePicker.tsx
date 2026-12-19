@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Cinema, City, Showtime } from "@/types";
 import { formatNaira } from "@/utils/formatNaira";
+import { displayTicketPrice } from "@/lib/pricing";
 
 export default function ShowtimePicker({
   showtimes,
@@ -167,7 +168,7 @@ export default function ShowtimePicker({
                       {s.format} • {s.hall}
                     </div>
                     <div className="mt-0.5 text-xs font-semibold text-gold">
-                      {formatNaira(s.price)}
+                      {formatNaira(displayTicketPrice(s.price))}
                     </div>
                     <div
                       className={`mt-1 text-[11px] font-medium ${

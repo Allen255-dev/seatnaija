@@ -1,10 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { cities as seedCities, cinemas as seedCinemas } from "@/data/cinemas";
-import { movies as seedMovies } from "@/data/movies";
-import { showtimes as seedShowtimes } from "@/data/showtimes";
-import { getTakenSeats } from "./seats";
-import { lagosIsoDate } from "@/utils/dates";
+import { cities as seedCities } from "@/data/cinemas";
 
 export type Row = Record<string, unknown>;
 
@@ -206,7 +202,6 @@ function ensureColumn(db: DB, table: string, col: string, ddl: string) {
 }
 
 function seedCatalog(db: DB) {
-  const now = Date.now();
   db.exec("BEGIN IMMEDIATE");
   try {
     const cityCount = Number(db.prepare("SELECT COUNT(*) AS n FROM cities").get()?.n ?? 0);
@@ -214,124 +209,10 @@ function seedCatalog(db: DB) {
       const ins = db.prepare("INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, ?)");
       seedCities.forEach((c, i) => ins.run(c.slug, c.name, i));
     }
-
-    const cinemaCount = Number(db.prepare("SELECT COUNT(*) AS n FROM cinemas").get()?.n ?? 0);
-    if (cinemaCount === 0) {
-      const ins = db.prepare(
-        `INSERT OR IGNORE INTO cinemas
-         (id, name, city, city_slug, area, address, amenities, base_price, gradient, halls_count, active, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 1, ?)`
-      );
-      for (const c of seedCinemas) {
-        ins.run(
-          c.id,
-          c.name,
-          c.city,
-          c.citySlug,
-          c.area,
-          c.address,
-          JSON.stringify(c.amenities),
-          c.basePrice,
-          c.gradient,
-          now
-        );
-      }
-    }
-
-    const movieCount = Number(db.prepare("SELECT COUNT(*) AS n FROM movies").get()?.n ?? 0);
-    if (movieCount === 0) {
-      const ins = db.prepare(
-        `INSERT OR IGNORE INTO movies
-         (id, title, genres, duration, rating, language, synopsis, status, gradient, poster_url, director, cast_list, tagline, trailer_note, featured, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const m of seedMovies) {
-        ins.run(
-          m.id,
-          m.title,
-          JSON.stringify(m.genres),
-          m.duration,
-          m.rating,
-          m.language,
-          m.synopsis,
-          m.status,
-          m.gradient,
-          m.posterUrl ?? null,
-          m.director ?? null,
-          JSON.stringify(m.cast ?? []),
-          m.tagline ?? null,
-          m.trailerNote ?? null,
-          m.featured ? 1 : 0,
-          now
-        );
-      }
-    }
-
-    const showCount = Number(db.prepare("SELECT COUNT(*) AS n FROM showtimes").get()?.n ?? 0);
-    if (showCount === 0) {
-      const insShow = db.prepare(
-        `INSERT OR IGNORE INTO showtimes
-         (id, movie_id, cinema_id, day, show_date, time, hall, format, price, active, is_template, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
-      );
-      const insBlocked = db.prepare(
-        "INSERT OR IGNORE INTO blocked_seats (showtime_id, seat, reason) VALUES (?, ?, 'box_office')"
-      );
-      const bookedRows = db.prepare("SELECT showtime_id, seat FROM booked_seats").all();
-      const bookedSet = new Set(bookedRows.map((r) => `${String(r.showtime_id)}::${String(r.seat)}`));
-
-      for (const s of seedShowtimes) {
-        insShow.run(
-          s.id,
-          s.movieId,
-          s.cinemaId,
-          s.day,
-          lagosIsoDate(s.day),
-          s.time,
-          s.hall,
-          s.format,
-          s.price,
-          now
-        );
-        for (const seat of getTakenSeats(s.id)) {
-          if (!bookedSet.has(`${s.id}::${seat}`)) {
-            insBlocked.run(s.id, seat);
-          }
-        }
-      }
-    }
-
-    const promoCount = Number(db.prepare("SELECT COUNT(*) AS n FROM promo_codes").get()?.n ?? 0);
-    if (promoCount === 0) {
-      const insPromo = db.prepare(
-        `INSERT OR IGNORE INTO promo_codes
-         (code, description, discount_type, discount_value, min_subtotal, max_discount, active, uses_count)
-         VALUES (?, ?, ?, ?, ?, ?, 1, 0)`
-      );
-      insPromo.run("NAIJA10", "10% off your tickets (up to ₦2,500)", "percent", 10, 3000, 2500);
-      insPromo.run("WEEKEND500", "₦500 off orders from ₦8,000", "fixed", 500, 8000, null);
-      insPromo.run("FIRSTTIME", "₦1,000 off your first booking from ₦5,000", "fixed", 1000, 5000, null);
-    }
-
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
-  }
-}
-
-/** Keeps sample rolling showtimes aligned with Nigeria's current date. */
-function rollSampleSchedule(db: DB) {
-  const today = lagosIsoDate(0);
-  const stale = db
-    .prepare("SELECT 1 FROM showtimes WHERE is_template = 1 AND show_date < ? LIMIT 1")
-    .get(today);
-  if (!stale) return;
-  for (const day of [0, 1, 2]) {
-    db.prepare("UPDATE showtimes SET show_date = ? WHERE is_template = 1 AND day = ?").run(
-      lagosIsoDate(day),
-      day
-    );
   }
 }
 
@@ -357,15 +238,50 @@ function open(): DB {
   ensureColumn(db, "cinema_leads", "status", "status TEXT NOT NULL DEFAULT 'new'");
   ensureColumn(db, "cinema_leads", "notes", "notes TEXT");
   ensureColumn(db, "cinema_leads", "updated_at", "updated_at INTEGER");
+  ensureColumn(db, "cinema_leads", "area", "area TEXT");
+  ensureColumn(db, "cinema_leads", "address", "address TEXT");
+  ensureColumn(db, "cinema_leads", "cac_number", "cac_number TEXT");
+  ensureColumn(db, "cinema_leads", "maps_url", "maps_url TEXT");
+  ensureColumn(db, "cinema_leads", "halls_count", "halls_count INTEGER");
+  ensureColumn(db, "cinema_leads", "registered_business_name", "registered_business_name TEXT");
+  ensureColumn(db, "cinema_leads", "business_phone", "business_phone TEXT");
+  ensureColumn(db, "cinema_leads", "business_email", "business_email TEXT");
+  ensureColumn(db, "cinema_leads", "owner_name", "owner_name TEXT");
+  ensureColumn(db, "cinema_leads", "owner_phone", "owner_phone TEXT");
+  ensureColumn(db, "cinema_leads", "owner_email", "owner_email TEXT");
+  ensureColumn(db, "cinema_leads", "signatory_name", "signatory_name TEXT");
+  ensureColumn(db, "cinema_leads", "signatory_role", "signatory_role TEXT");
+  ensureColumn(db, "cinema_leads", "signatory_phone", "signatory_phone TEXT");
+  ensureColumn(db, "cinema_leads", "signatory_email", "signatory_email TEXT");
+  ensureColumn(db, "cinema_leads", "bank_name", "bank_name TEXT");
+  ensureColumn(db, "cinema_leads", "account_number", "account_number TEXT");
+  ensureColumn(db, "cinema_leads", "account_name", "account_name TEXT");
+  ensureColumn(db, "cinema_leads", "ticket_prices", "ticket_prices TEXT");
+  ensureColumn(db, "cinema_leads", "usual_showtimes", "usual_showtimes TEXT");
+  ensureColumn(db, "cinema_leads", "online_seats_allocation", "online_seats_allocation TEXT");
+  ensureColumn(db, "cinema_leads", "branches_json", "branches_json TEXT");
+  ensureColumn(db, "cinema_leads", "halls_json", "halls_json TEXT");
+  ensureColumn(db, "cinema_leads", "scanners_json", "scanners_json TEXT");
+  ensureColumn(db, "cinema_leads", "cac_certificate_path", "cac_certificate_path TEXT");
+  ensureColumn(db, "cinema_leads", "cac_certificate_name", "cac_certificate_name TEXT");
+  ensureColumn(db, "cinema_leads", "signed_agreement_path", "signed_agreement_path TEXT");
+  ensureColumn(db, "cinema_leads", "signed_agreement_name", "signed_agreement_name TEXT");
+  ensureColumn(db, "cinemas", "paystack_subaccount", "paystack_subaccount TEXT");
+  ensureColumn(db, "cinemas", "bank_name", "bank_name TEXT");
+  ensureColumn(db, "cinemas", "bank_code", "bank_code TEXT");
+  ensureColumn(db, "cinemas", "account_number", "account_number TEXT");
+  ensureColumn(db, "cinemas", "account_name", "account_name TEXT");
+  ensureColumn(db, "cinemas", "cac_number", "cac_number TEXT");
+  ensureColumn(db, "cinemas", "maps_url", "maps_url TEXT");
+  ensureColumn(db, "cinemas", "verified", "verified INTEGER NOT NULL DEFAULT 1");
+  ensureColumn(db, "staff", "is_owner", "is_owner INTEGER NOT NULL DEFAULT 0");
 
   seedCatalog(db);
-  rollSampleSchedule(db);
   return db;
 }
 
 export function getDb(): DB {
   const db = (g.__seatnaijaDb ??= open());
-  rollSampleSchedule(db);
   return db;
 }
 

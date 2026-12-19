@@ -8,19 +8,25 @@ import { displayTicketPrice } from "@/lib/pricing";
 
 type ShowtimeRow = {
   id: string;
-  movieTitle: string;
+  movie: string;
+  dateLabel: string;
   time: string;
   hall: string;
   format?: string;
   price: number;
   sold: number;
+  active: boolean;
 };
+
+type CinemaItem = { id: string; name: string };
 
 const ALL_SEATS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].flatMap((r) =>
   Array.from({ length: 10 }, (_, i) => `${r}${i + 1}`)
 );
 
 export default function BoxOfficePage() {
+  const [cinemas, setCinemas] = useState<CinemaItem[]>([]);
+  const [cinemaId, setCinemaId] = useState("");
   const [showtimes, setShowtimes] = useState<ShowtimeRow[]>([]);
   const [selectedShowtime, setSelectedShowtime] = useState<string>("");
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
@@ -32,21 +38,26 @@ export default function BoxOfficePage() {
   const [error, setError] = useState("");
   const [issuedRef, setIssuedRef] = useState<string | null>(null);
 
-  useEffect(() => {
-    let off = false;
-    portalFetch("/api/portal/overview")
-      .then((r) => r.json())
-      .then((d) => {
-        if (off) return;
-        const list = (d.showtimes ?? []) as ShowtimeRow[];
-        setShowtimes(list);
-        if (list.length > 0) setSelectedShowtime(list[0].id);
-      })
-      .catch(() => {});
-    return () => {
-      off = true;
-    };
+  const loadOverview = useCallback(async (cid?: string) => {
+    try {
+      const qs = cid ? `?cinema=${encodeURIComponent(cid)}&day=all` : "?day=all";
+      const r = await portalFetch(`/api/portal/overview${qs}`);
+      const d = await r.json();
+      if (!r.ok) return;
+      setCinemas(d.cinemas ?? []);
+      if (d.cinema?.id) setCinemaId(d.cinema.id);
+      const list = ((d.shows ?? []) as ShowtimeRow[]).filter((s) => s.active);
+      setShowtimes(list);
+      setSelectedShowtime((cur) => (list.some((s) => s.id === cur) ? cur : list[0]?.id ?? ""));
+    } catch {}
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void loadOverview();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadOverview]);
 
   const loadSeats = useCallback(async (showtimeId: string) => {
     if (!showtimeId) return;
@@ -118,7 +129,7 @@ export default function BoxOfficePage() {
       const payRes = await fetch(`/api/bookings/${encodeURIComponent(bookData.ref)}/pay`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, paymentMethod }),
       });
       const payData = await payRes.json();
       if (!payRes.ok) throw new Error(payData.error ?? "Could not confirm payment.");
@@ -136,26 +147,53 @@ export default function BoxOfficePage() {
   return (
     <div className="space-y-6">
       <div className="glass rounded-3xl p-6">
-        <h1 className="font-display text-2xl font-bold">Standing table (Box Office)</h1>
-        <p className="mt-1 text-sm text-white/60">
-          Sell walk-up tickets directly at the cinema counter and generate an instant QR ticket.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-2xl font-bold">Standing table (Box Office)</h1>
+            <p className="mt-1 text-sm text-white/60">
+              Sell walk-up tickets directly at the cinema counter and generate an instant QR ticket.
+            </p>
+          </div>
+          {cinemas.length > 1 && (
+            <select
+              className="field w-auto"
+              value={cinemaId}
+              onChange={(e) => void loadOverview(e.target.value)}
+            >
+              {cinemas.map((c) => (
+                <option key={c.id} value={c.id} className="bg-ink text-white">
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
 
         <div className="mt-5">
           <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-white/50">
             Select showtime
           </label>
-          <select
-            className="field"
-            value={selectedShowtime}
-            onChange={(e) => setSelectedShowtime(e.target.value)}
-          >
-            {showtimes.map((s) => (
-              <option key={s.id} value={s.id} className="bg-ink text-white">
-                {s.movieTitle} — {s.time} ({s.hall}) · {formatNaira(displayTicketPrice(s.price))}
-              </option>
-            ))}
-          </select>
+          {showtimes.length === 0 ? (
+            <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-white/60">
+              No active showtimes scheduled yet.{" "}
+              <Link href="/portal/schedule" className="text-gold underline">
+                Add a showtime first
+              </Link>
+              .
+            </p>
+          ) : (
+            <select
+              className="field"
+              value={selectedShowtime}
+              onChange={(e) => setSelectedShowtime(e.target.value)}
+            >
+              {showtimes.map((s) => (
+                <option key={s.id} value={s.id} className="bg-ink text-white">
+                  {s.movie} — {s.dateLabel} · {s.time} ({s.hall}) · {formatNaira(displayTicketPrice(s.price))}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="mt-6">
@@ -210,13 +248,13 @@ export default function BoxOfficePage() {
             <option value="transfer" className="bg-ink text-white">Bank Transfer</option>
           </select>
 
-          <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 sm:col-span-3">
             <p className="text-sm text-white/70">
               Total: <span className="font-display text-xl font-bold text-gold">{formatNaira(total)}</span>
             </p>
             <button
               type="submit"
-              disabled={busy || selectedSeats.length === 0}
+              disabled={busy || selectedSeats.length === 0 || !selectedShowtime}
               className="btn-primary"
             >
               {busy ? "Issuing ticket..." : "Issue paid ticket"}

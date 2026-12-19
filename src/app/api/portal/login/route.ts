@@ -21,13 +21,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Enter your email and password." }, { status: 400 });
     }
     const row = getDb()
-      .prepare("SELECT id, password_hash FROM staff WHERE lower(email) = ?")
+      .prepare("SELECT id, role, password_hash FROM staff WHERE lower(email) = ?")
       .get(email.trim().toLowerCase());
     if (!row || !verifyPassword(password, String(row.password_hash))) {
       return NextResponse.json({ error: "Wrong email or password." }, { status: 401 });
     }
     const token = createSession(Number(row.id));
-    const res = NextResponse.json({ ok: true });
+    const res = NextResponse.json({ ok: true, staff: { role: String(row.role) } });
     res.cookies.set(COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",

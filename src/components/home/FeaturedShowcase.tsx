@@ -6,6 +6,7 @@ import { Movie, Showtime } from "@/types";
 import Poster from "@/components/movies/Poster";
 import DialogModal from "@/components/ui/DialogModal";
 import { formatNaira } from "@/utils/formatNaira";
+import { displayTicketPrice } from "@/lib/pricing";
 
 type QuickShow = Showtime & { cinemaName: string; city: string };
 
@@ -80,7 +81,7 @@ export default function FeaturedShowcase({
                     >
                       <span className="font-bold text-white">{s.time}</span>
                       <span className="ml-1.5 text-white/55">{s.city}</span>
-                      <span className="ml-1.5 font-semibold text-gold">{formatNaira(s.price)}</span>
+                      <span className="ml-1.5 font-semibold text-gold">{formatNaira(displayTicketPrice(s.price))}</span>
                     </Link>
                   ))}
                 </div>

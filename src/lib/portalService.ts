@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import { getDb, tx } from "./db";
+import type { PartnerBranch, PartnerHall, PartnerScanner } from "@/types";
 import { getCinema, getMovie, getShowtime, listCinemas, listMovies, listShowtimes, slugifyId } from "./catalogService";
 import { HALL_CAPACITY } from "./seats";
 import { isValidSeat } from "./bookingService";
@@ -11,7 +13,7 @@ export type PortalFail = { ok: false; status: number; error: string };
 const fail = (status: number, error: string): PortalFail => ({ ok: false, status, error });
 
 export function allowedCinemas(staff: Staff) {
-  const all = listCinemas({ includeInactive: staff.role === "admin" });
+  const all = listCinemas({ includeInactive: true });
   return staff.role === "admin" ? all : all.filter((c) => c.id === staff.cinemaId);
 }
 
@@ -147,13 +149,72 @@ export function getOverview(
       createdAt: Number(b.paid_at ?? b.created_at),
     }));
 
+  const parseLeadJson = <T,>(raw: unknown): T[] => {
+    if (typeof raw !== "string" || !raw) return [];
+    try {
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? (v as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
   const leads =
     staff.role === "admin"
       ? db
           .prepare(
-            "SELECT id, cinema, city, name, phone, email, status, notes, created_at FROM cinema_leads ORDER BY created_at DESC LIMIT 50"
+            `SELECT id, cinema, city, area, address, cac_number, maps_url, halls_count,
+                    name, phone, email, status, notes, created_at,
+                    registered_business_name, business_phone, business_email,
+                    owner_name, owner_phone, owner_email,
+                    signatory_name, signatory_role, signatory_phone, signatory_email,
+                    bank_name, account_number, account_name,
+                    ticket_prices, usual_showtimes, online_seats_allocation,
+                    branches_json, halls_json, scanners_json,
+                    cac_certificate_path, cac_certificate_name,
+                    signed_agreement_path, signed_agreement_name
+             FROM cinema_leads ORDER BY created_at DESC LIMIT 50`
           )
           .all()
+          .map((l) => ({
+            id: Number(l.id),
+            cinema: String(l.cinema ?? ""),
+            city: String(l.city ?? ""),
+            area: l.area ? String(l.area) : "",
+            address: l.address ? String(l.address) : "",
+            cac_number: l.cac_number ? String(l.cac_number) : "",
+            maps_url: l.maps_url ? String(l.maps_url) : "",
+            halls_count: l.halls_count ? Number(l.halls_count) : 0,
+            name: String(l.name ?? ""),
+            phone: String(l.phone ?? ""),
+            email: String(l.email ?? ""),
+            status: String(l.status ?? "new"),
+            notes: l.notes ? String(l.notes) : "",
+            created_at: Number(l.created_at ?? 0),
+            registered_business_name: l.registered_business_name ? String(l.registered_business_name) : "",
+            business_phone: l.business_phone ? String(l.business_phone) : "",
+            business_email: l.business_email ? String(l.business_email) : "",
+            owner_name: l.owner_name ? String(l.owner_name) : "",
+            owner_phone: l.owner_phone ? String(l.owner_phone) : "",
+            owner_email: l.owner_email ? String(l.owner_email) : "",
+            signatory_name: l.signatory_name ? String(l.signatory_name) : "",
+            signatory_role: l.signatory_role ? String(l.signatory_role) : "",
+            signatory_phone: l.signatory_phone ? String(l.signatory_phone) : "",
+            signatory_email: l.signatory_email ? String(l.signatory_email) : "",
+            bank_name: l.bank_name ? String(l.bank_name) : "",
+            account_number: l.account_number ? String(l.account_number) : "",
+            account_name: l.account_name ? String(l.account_name) : "",
+            ticket_prices: l.ticket_prices ? String(l.ticket_prices) : "",
+            usual_showtimes: l.usual_showtimes ? String(l.usual_showtimes) : "",
+            online_seats_allocation: l.online_seats_allocation ? String(l.online_seats_allocation) : "",
+            branches: parseLeadJson(l.branches_json),
+            halls: parseLeadJson(l.halls_json),
+            scanners: parseLeadJson(l.scanners_json),
+            has_cac_certificate: Boolean(l.cac_certificate_path),
+            cac_certificate_name: l.cac_certificate_name ? String(l.cac_certificate_name) : "",
+            has_signed_agreement: Boolean(l.signed_agreement_path),
+            signed_agreement_name: l.signed_agreement_name ? String(l.signed_agreement_name) : "",
+          }))
       : [];
 
   const movies = listMovies();
@@ -177,7 +238,7 @@ export function getOverview(
   const staffUsers =
     staff.role === "admin"
       ? db
-          .prepare("SELECT id, email, name, role, cinema_id, created_at FROM staff ORDER BY created_at DESC")
+          .prepare("SELECT id, email, name, role, cinema_id, is_owner, created_at FROM staff ORDER BY created_at DESC")
           .all()
           .map((u) => ({
             id: Number(u.id),
@@ -185,23 +246,68 @@ export function getOverview(
             name: String(u.name),
             role: String(u.role),
             cinemaId: u.cinema_id ? String(u.cinema_id) : null,
+            isOwner: Number(u.is_owner ?? 0) === 1,
+            createdAt: Number(u.created_at),
+          }))
+      : staff.isOwner && staff.cinemaId
+      ? db
+          .prepare(
+            "SELECT id, email, name, role, cinema_id, is_owner, created_at FROM staff WHERE cinema_id = ? ORDER BY created_at DESC"
+          )
+          .all(staff.cinemaId)
+          .map((u) => ({
+            id: Number(u.id),
+            email: String(u.email),
+            name: String(u.name),
+            role: String(u.role),
+            cinemaId: u.cinema_id ? String(u.cinema_id) : null,
+            isOwner: Number(u.is_owner ?? 0) === 1,
             createdAt: Number(u.created_at),
           }))
       : [];
 
+  const activeMeta = db
+    .prepare("SELECT verified FROM cinemas WHERE id = ?")
+    .get(cinema.id);
+
   return {
     role: staff.role,
-    cinema: { id: cinema.id, name: cinema.name, city: cinema.city },
-    cinemas: list.map((c) => ({
-      id: c.id,
-      name: c.name,
-      city: c.city,
-      area: c.area,
-      address: c.address,
-      basePrice: c.basePrice,
-      amenities: c.amenities,
-      active: c.active !== false,
-    })),
+    isOwner: staff.isOwner,
+    cinema: {
+      id: cinema.id,
+      name: cinema.name,
+      city: cinema.city,
+      active: cinema.active !== false,
+      verified: Number(activeMeta?.verified ?? 1) === 1,
+    },
+    cinemas: list.map((c) => {
+      const subRow = db
+        .prepare(
+          "SELECT paystack_subaccount, bank_name, bank_code, account_number, account_name, cac_number, maps_url, halls_count, verified FROM cinemas WHERE id = ?"
+        )
+        .get(c.id);
+      const rawAcct = subRow?.account_number ? String(subRow.account_number) : "";
+      const maskedAcct = rawAcct.length >= 4 ? `******${rawAcct.slice(-4)}` : "";
+      return {
+        id: c.id,
+        name: c.name,
+        city: c.city,
+        area: c.area,
+        address: c.address,
+        basePrice: c.basePrice,
+        amenities: c.amenities,
+        hallsCount: Number(subRow?.halls_count ?? c.hallsCount ?? 3),
+        active: c.active !== false,
+        verified: Number(subRow?.verified ?? 1) === 1,
+        cacNumber: subRow?.cac_number ? String(subRow.cac_number) : "",
+        mapsUrl: subRow?.maps_url ? String(subRow.maps_url) : "",
+        paystackSubaccount: subRow?.paystack_subaccount ? String(subRow.paystack_subaccount) : "",
+        bankName: subRow?.bank_name ? String(subRow.bank_name) : "",
+        bankCode: subRow?.bank_code ? String(subRow.bank_code) : "",
+        accountNumberMasked: maskedAcct,
+        accountName: subRow?.account_name ? String(subRow.account_name) : "",
+      };
+    }),
     movies,
     totals: { tickets, sales, checkedIn, refundsDue },
     shows,
@@ -531,8 +637,16 @@ export function upsertMovie(
     featured?: unknown;
   }
 ) {
-  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const db = getDb();
+  const requestedId =
+    typeof input.id === "string" && input.id.trim() ? slugifyId(input.id) : "";
   const title = typeof input.title === "string" ? input.title.trim().slice(0, 120) : "";
+  const id = requestedId || slugifyId(title);
+  if (!id) return fail(400, "Invalid movie ID.");
+  const exists = getMovie(id);
+  if (exists && staff.role !== "admin") {
+    return fail(403, "Only admins can edit existing movies. Contact support or upload as a new movie.");
+  }
   const genres = Array.isArray(input.genres)
     ? input.genres.map((g) => String(g).trim()).filter(Boolean)
     : typeof input.genres === "string"
@@ -553,12 +667,6 @@ export function upsertMovie(
     return fail(400, "Duration must be between 30 and 400 minutes.");
   }
   if (synopsis.length < 10) return fail(400, "Enter a short synopsis (at least 10 characters).");
-
-  const id =
-    typeof input.id === "string" && input.id.trim()
-      ? slugifyId(input.id)
-      : slugifyId(title);
-  if (!id) return fail(400, "Invalid movie ID.");
 
   const castList = Array.isArray(input.cast)
     ? input.cast.map((c) => String(c).trim()).filter(Boolean)
@@ -585,10 +693,9 @@ export function upsertMovie(
     typeof input.trailerNote === "string" && input.trailerNote.trim()
       ? input.trailerNote.trim().slice(0, 240)
       : null;
-  const featured = input.featured === true || input.featured === 1 ? 1 : 0;
 
-  const db = getDb();
-  const exists = getMovie(id);
+  const featured = staff.role === "admin" && (input.featured === true || input.featured === 1) ? 1 : 0;
+
   if (exists) {
     db.prepare(
       `UPDATE movies
@@ -647,15 +754,42 @@ export function upsertCinema(
     address: unknown;
     amenities: unknown;
     basePrice: unknown;
+    hallsCount?: unknown;
     active?: unknown;
+    verified?: unknown;
+    cacNumber?: unknown;
+    mapsUrl?: unknown;
+    paystackSubaccount?: unknown;
   }
 ) {
-  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const requestedId =
+    typeof input.id === "string" && input.id.trim() ? slugifyId(input.id) : "";
+  const isOwnCinemaUpdate = Boolean(
+    staff.isOwner && staff.cinemaId && requestedId && staff.cinemaId === requestedId
+  );
+  if (staff.role !== "admin" && !isOwnCinemaUpdate) {
+    return fail(403, "Admin access required.");
+  }
   const name = typeof input.name === "string" ? input.name.trim().slice(0, 100) : "";
   const city = typeof input.city === "string" ? input.city.trim().slice(0, 60) : "";
   const area = typeof input.area === "string" ? input.area.trim().slice(0, 60) : "";
   const address = typeof input.address === "string" ? input.address.trim().slice(0, 200) : "";
   const basePrice = Math.round(Number(input.basePrice));
+  const hallsCount = Number.isFinite(Number(input.hallsCount))
+    ? Math.min(30, Math.max(1, Math.round(Number(input.hallsCount))))
+    : 3;
+  const cacNumber =
+    typeof input.cacNumber === "string" && input.cacNumber.trim()
+      ? input.cacNumber.trim().toUpperCase().slice(0, 40)
+      : null;
+  const mapsUrl =
+    typeof input.mapsUrl === "string" && input.mapsUrl.trim()
+      ? input.mapsUrl.trim().slice(0, 300)
+      : null;
+  const paystackSubaccount =
+    typeof input.paystackSubaccount === "string" && input.paystackSubaccount.trim()
+      ? input.paystackSubaccount.trim().slice(0, 80)
+      : null;
   const amenities = Array.isArray(input.amenities)
     ? input.amenities.map((a) => String(a).trim()).filter(Boolean)
     : typeof input.amenities === "string"
@@ -673,33 +807,133 @@ export function upsertCinema(
   }
 
   const citySlug = slugifyId(city);
-  const id =
-    typeof input.id === "string" && input.id.trim()
-      ? slugifyId(input.id)
-      : slugifyId(`${name}-${area}`);
+  const id = requestedId || slugifyId(`${name}-${area}`);
   if (!id || !citySlug) return fail(400, "Invalid cinema or city name.");
 
   const active = input.active === false ? 0 : 1;
+  const verified = input.verified === false ? 0 : 1;
 
   tx((db) => {
     db.prepare("INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, 99)").run(
       citySlug,
       city
     );
-    const exists = db.prepare("SELECT 1 FROM cinemas WHERE id = ?").get(id);
+    const exists = db.prepare("SELECT active, verified FROM cinemas WHERE id = ?").get(id);
     if (exists) {
+      const nextActive = staff.role === "admin" ? active : Number(exists.active ?? 0);
+      const nextVerified = staff.role === "admin" ? verified : Number(exists.verified ?? 0);
       db.prepare(
-        `UPDATE cinemas SET name = ?, city = ?, city_slug = ?, area = ?, address = ?, amenities = ?, base_price = ?, active = ? WHERE id = ?`
-      ).run(name, city, citySlug, area, address, JSON.stringify(amenities), basePrice, active, id);
+        `UPDATE cinemas
+         SET name = ?, city = ?, city_slug = ?, area = ?, address = ?, amenities = ?, base_price = ?,
+             halls_count = ?, active = ?, verified = ?,
+             cac_number = COALESCE(?, cac_number),
+             maps_url = COALESCE(?, maps_url),
+             paystack_subaccount = COALESCE(?, paystack_subaccount)
+         WHERE id = ?`
+      ).run(
+        name,
+        city,
+        citySlug,
+        area,
+        address,
+        JSON.stringify(amenities),
+        basePrice,
+        hallsCount,
+        nextActive,
+        nextVerified,
+        cacNumber,
+        mapsUrl,
+        paystackSubaccount,
+        id
+      );
     } else {
       db.prepare(
-        `INSERT INTO cinemas (id, name, city, city_slug, area, address, amenities, base_price, gradient, halls_count, active, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand to-ink', 3, ?, ?)`
-      ).run(id, name, city, citySlug, area, address, JSON.stringify(amenities), basePrice, active, Date.now());
+        `INSERT INTO cinemas (id, name, city, city_slug, area, address, amenities, base_price, gradient, halls_count, active, verified, cac_number, maps_url, paystack_subaccount, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand to-ink', ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        name,
+        city,
+        citySlug,
+        area,
+        address,
+        JSON.stringify(amenities),
+        basePrice,
+        hallsCount,
+        active,
+        verified,
+        cacNumber,
+        mapsUrl,
+        paystackSubaccount,
+        Date.now()
+      );
     }
   });
 
   return { ok: true as const, cinema: getCinema(id) };
+}
+
+export function verifyCinemaStatus(staff: Staff, cinemaId: string, verified: boolean) {
+  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const db = getDb();
+  const row = db.prepare("SELECT id FROM cinemas WHERE id = ?").get(cinemaId);
+  if (!row) return fail(404, "Cinema not found.");
+  db.prepare("UPDATE cinemas SET verified = ?, active = ? WHERE id = ?").run(
+    verified ? 1 : 0,
+    verified ? 1 : 0,
+    cinemaId
+  );
+  return { ok: true as const };
+}
+
+export function setCinemaActiveStatus(staff: Staff, cinemaId: string, active: boolean) {
+  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const db = getDb();
+  const row = db.prepare("SELECT id FROM cinemas WHERE id = ?").get(cinemaId);
+  if (!row) return fail(404, "Cinema not found.");
+  db.prepare("UPDATE cinemas SET active = ? WHERE id = ?").run(active ? 1 : 0, cinemaId);
+  return { ok: true as const };
+}
+
+export function updateCinemaPayout(staff: Staff, cinemaId: string, paystackSubaccount: unknown) {
+  if (!canAccess(staff, cinemaId)) return fail(403, "Unauthorized for this cinema.");
+  const sub = typeof paystackSubaccount === "string" ? paystackSubaccount.trim().slice(0, 80) : "";
+  if (sub && !/^ACCT_[A-Za-z0-9_]+$/.test(sub)) {
+    return fail(400, "Enter a valid Paystack subaccount code starting with ACCT_.");
+  }
+  getDb()
+    .prepare("UPDATE cinemas SET paystack_subaccount = ? WHERE id = ?")
+    .run(sub || null, cinemaId);
+  return { ok: true as const, paystackSubaccount: sub };
+}
+
+export function saveCinemaBankDetails(
+  staff: Staff,
+  cinemaId: string,
+  input: {
+    subaccountCode: string;
+    bankName: string;
+    bankCode: string;
+    accountNumber: string;
+    accountName: string;
+  }
+) {
+  if (!canAccess(staff, cinemaId)) return fail(403, "Unauthorized for this cinema.");
+  getDb()
+    .prepare(
+      `UPDATE cinemas
+       SET paystack_subaccount = ?, bank_name = ?, bank_code = ?, account_number = ?, account_name = ?
+       WHERE id = ?`
+    )
+    .run(
+      input.subaccountCode,
+      input.bankName,
+      input.bankCode,
+      input.accountNumber,
+      input.accountName,
+      cinemaId
+    );
+  return { ok: true as const };
 }
 
 export function updateLeadStatus(staff: Staff, leadId: number, status: unknown, notes?: unknown) {
@@ -725,11 +959,26 @@ export function createStaffUser(
   staff: Staff,
   input: { name: unknown; email: unknown; role: unknown; cinemaId?: unknown; password: unknown }
 ) {
-  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const canManageCinemaStaff = Boolean(staff.isOwner && staff.cinemaId);
+  if (staff.role !== "admin" && !canManageCinemaStaff) {
+    return fail(403, "Admin access required.");
+  }
   const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase().slice(0, 120) : "";
-  const role = input.role === "admin" ? "admin" : input.role === "cinema" ? "cinema" : "";
-  const cinemaId = typeof input.cinemaId === "string" ? input.cinemaId.trim() : "";
+  const role =
+    staff.role === "admin"
+      ? input.role === "admin"
+        ? "admin"
+        : input.role === "cinema"
+        ? "cinema"
+        : ""
+      : "cinema";
+  const cinemaId =
+    staff.role === "admin"
+      ? typeof input.cinemaId === "string"
+        ? input.cinemaId.trim()
+        : ""
+      : staff.cinemaId!;
   const password = typeof input.password === "string" ? input.password : "";
 
   if (name.length < 2) return fail(400, "Enter staff member's name.");
@@ -739,10 +988,14 @@ export function createStaffUser(
   if (password.length < 8) return fail(400, "Password must be at least 8 characters.");
 
   const db = getDb();
+  const existing = db.prepare("SELECT id, cinema_id, is_owner FROM staff WHERE lower(email) = ?").get(email);
+  if (existing && staff.role !== "admin" && String(existing.cinema_id ?? "") !== cinemaId) {
+    return fail(409, "That email is already registered to another account.");
+  }
   const hash = hashPassword(password);
   db.prepare(
-    `INSERT INTO staff (email, name, password_hash, role, cinema_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?)
      ON CONFLICT(email) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash,
        role = excluded.role, cinema_id = excluded.cinema_id`
   ).run(email, name, hash, role, role === "cinema" ? cinemaId : null, Date.now());
@@ -751,13 +1004,141 @@ export function createStaffUser(
 }
 
 export function deleteStaffUser(staff: Staff, targetId: number) {
-  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const canManageCinemaStaff = Boolean(staff.isOwner && staff.cinemaId);
+  if (staff.role !== "admin" && !canManageCinemaStaff) {
+    return fail(403, "Admin access required.");
+  }
   if (staff.id === targetId) return fail(400, "You cannot remove your own active account.");
+  const target = getDb()
+    .prepare("SELECT id, cinema_id, is_owner FROM staff WHERE id = ?")
+    .get(targetId);
+  if (!target) return fail(404, "Staff user not found.");
+  if (staff.role !== "admin") {
+    if (String(target.cinema_id ?? "") !== staff.cinemaId || Number(target.is_owner ?? 0) === 1) {
+      return fail(403, "You can only remove non-owner staff in your own cinema.");
+    }
+  }
   tx((db) => {
     db.prepare("DELETE FROM staff_sessions WHERE staff_id = ?").run(targetId);
     db.prepare("DELETE FROM staff WHERE id = ?").run(targetId);
   });
   return { ok: true as const };
+}
+
+export function registerCinemaAccount(input: {
+  cinema: unknown;
+  city: unknown;
+  area: unknown;
+  address: unknown;
+  cacNumber: unknown;
+  mapsUrl: unknown;
+  hallsCount: unknown;
+  basePrice: unknown;
+  name: unknown;
+  phone: unknown;
+  email: unknown;
+  password: unknown;
+  acceptedTerms: unknown;
+}) {
+  const cinema = typeof input.cinema === "string" ? input.cinema.trim().slice(0, 100) : "";
+  const city = typeof input.city === "string" ? input.city.trim().slice(0, 60) : "";
+  const area = typeof input.area === "string" ? input.area.trim().slice(0, 60) : "";
+  const address = typeof input.address === "string" ? input.address.trim().slice(0, 200) : "";
+  const cacNumber = typeof input.cacNumber === "string" ? input.cacNumber.trim().toUpperCase().slice(0, 40) : "";
+  const mapsUrl = typeof input.mapsUrl === "string" ? input.mapsUrl.trim().slice(0, 300) : "";
+  const hallsCount = Math.round(Number(input.hallsCount));
+  const basePrice = Math.round(Number(input.basePrice));
+  const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
+  const phone = typeof input.phone === "string" ? input.phone.trim().slice(0, 30) : "";
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase().slice(0, 120) : "";
+  const password = typeof input.password === "string" ? input.password : "";
+
+  if (cinema.length < 2 || city.length < 2 || area.length < 2) {
+    return fail(400, "Enter your cinema name, city, and area.");
+  }
+  if (address.length < 10) {
+    return fail(400, "Enter the full physical street address of the cinema.");
+  }
+  if (cacNumber.length < 5) {
+    return fail(400, "Enter a valid CAC / Business Registration number (e.g. RC-123456).");
+  }
+  if (!/^https?:\/\/.+/i.test(mapsUrl)) {
+    return fail(400, "Enter a valid Google Maps link or official website URL (https://...).");
+  }
+  if (!Number.isFinite(hallsCount) || hallsCount < 1 || hallsCount > 30) {
+    return fail(400, "Enter how many screens/halls the cinema operates (1–30).");
+  }
+  if (!Number.isFinite(basePrice) || basePrice < 500 || basePrice > 100000) {
+    return fail(400, "Default ticket price must be between ₦500 and ₦100,000.");
+  }
+  if (name.length < 2) return fail(400, "Enter the cinema admin's full name.");
+  if (phone.replace(/\D/g, "").length < 7) return fail(400, "Enter a valid phone number.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, "Enter a valid email address.");
+  if (password.length < 8) return fail(400, "Password must be at least 8 characters.");
+  if (input.acceptedTerms !== true) {
+    return fail(400, "Please accept the Terms & Conditions to create your cinema account.");
+  }
+
+  const citySlug = slugifyId(city);
+  const baseCinemaId = slugifyId(`${cinema}-${area}`);
+  if (!citySlug || !baseCinemaId) return fail(400, "Invalid cinema or city name.");
+
+  const db = getDb();
+  if (db.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(email)) {
+    return fail(409, "An account with that email already exists. Please sign in instead.");
+  }
+
+  let cinemaId = baseCinemaId;
+  if (db.prepare("SELECT 1 FROM cinemas WHERE id = ?").get(cinemaId)) {
+    cinemaId = `${baseCinemaId}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  const hash = hashPassword(password);
+  const now = Date.now();
+  let staffId = 0;
+
+  tx((tdb) => {
+    tdb
+      .prepare("INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, 99)")
+      .run(citySlug, city);
+    tdb
+      .prepare(
+        `INSERT INTO cinemas
+         (id, name, city, city_slug, area, address, amenities, base_price, gradient, halls_count, active, verified, cac_number, maps_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand to-ink', ?, 0, 0, ?, ?, ?)`
+      )
+      .run(
+        cinemaId,
+        cinema,
+        city,
+        citySlug,
+        area,
+        address,
+        JSON.stringify(["AC", "Digital Sound"]),
+        basePrice,
+        hallsCount,
+        cacNumber,
+        mapsUrl,
+        now
+      );
+    tdb
+      .prepare(
+        `INSERT INTO cinema_leads
+         (cinema, city, area, address, cac_number, maps_url, halls_count, name, phone, email, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`
+      )
+      .run(cinema, city, area, address, cacNumber, mapsUrl, hallsCount, name, phone, email, now);
+
+    const res = tdb
+      .prepare(
+        `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
+         VALUES (?, ?, ?, 'cinema', ?, 1, ?)`
+      )
+      .run(email, name, hash, cinemaId, now) as { lastInsertRowid?: number };
+    staffId = Number(res.lastInsertRowid ?? 0);
+  });
+
+  return { ok: true as const, staffId, cinemaId };
 }
 
 export function togglePromoStatus(staff: Staff, code: string, active: boolean) {
@@ -767,4 +1148,364 @@ export function togglePromoStatus(staff: Staff, code: string, active: boolean) {
   if (!row) return fail(404, "Promo code not found.");
   getDb().prepare("UPDATE promo_codes SET active = ? WHERE code = ?").run(active ? 1 : 0, normalized);
   return { ok: true as const };
+}
+
+export function approveAndOnboardLead(staff: Staff, leadId: number) {
+  if (staff.role !== "admin") return fail(403, "Admin access required.");
+  const db = getDb();
+  const lead = db.prepare("SELECT * FROM cinema_leads WHERE id = ?").get(leadId);
+  if (!lead) return fail(404, "Application not found.");
+  if (String(lead.status) === "onboarded") {
+    return fail(409, "This application has already been onboarded.");
+  }
+
+  const parseJson = <T,>(raw: unknown): T[] => {
+    if (typeof raw !== "string" || !raw) return [];
+    try {
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? (v as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const branches = parseJson<PartnerBranch>(lead.branches_json);
+  if (branches.length === 0) {
+    branches.push({
+      name: String(lead.cinema ?? "").trim(),
+      city: String(lead.city ?? "").trim(),
+      area: String(lead.area ?? "").trim() || "Central",
+      address: String(lead.address ?? "").trim() || "Address pending",
+      mapsUrl: String(lead.maps_url ?? "").trim(),
+    });
+  }
+
+  const halls = parseJson<PartnerHall>(lead.halls_json);
+  const scanners = parseJson<PartnerScanner>(lead.scanners_json);
+
+  const priceMatch = String(lead.ticket_prices ?? "")
+    .replace(/,/g, "")
+    .match(/\b(\d{3,6})\b/);
+  const parsedPrice = priceMatch ? Number(priceMatch[1]) : 4000;
+  const basePrice = parsedPrice >= 500 && parsedPrice <= 100000 ? parsedPrice : 4000;
+
+  const cacNumber = String(lead.cac_number ?? "").trim().toUpperCase() || null;
+  const bankName = String(lead.bank_name ?? "").trim() || null;
+  const accountNumber = String(lead.account_number ?? "").trim() || null;
+  const accountName = String(lead.account_name ?? "").trim() || null;
+
+  const createdCinemas: { id: string; name: string; city: string }[] = [];
+  const createdAccounts: { email: string; name: string; role: string; tempPassword: string }[] = [];
+  const now = Date.now();
+
+  tx((tdb) => {
+    for (const b of branches) {
+      const city = b.city.trim() || "Lagos";
+      const area = b.area.trim() || "Central";
+      const name = b.name.trim() || String(lead.cinema ?? "Partner Cinema");
+      const address = b.address.trim() || "Address pending";
+      const citySlug = slugifyId(city) || "lagos";
+      const baseId = slugifyId(`${name}-${area}`) || `cinema-${now}`;
+
+      let cinemaId = baseId;
+      if (tdb.prepare("SELECT 1 FROM cinemas WHERE id = ?").get(cinemaId)) {
+        cinemaId = `${baseId}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      const branchHallsCount =
+        halls.filter((h) => h.branchName.trim().toLowerCase() === name.toLowerCase()).length ||
+        (branches.length === 1 ? halls.length : 0) ||
+        Number(lead.halls_count ?? 3) ||
+        3;
+
+      tdb.prepare("INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, 99)").run(citySlug, city);
+      tdb
+        .prepare(
+          `INSERT INTO cinemas
+           (id, name, city, city_slug, area, address, amenities, base_price, gradient, halls_count, active, verified, cac_number, maps_url, bank_name, account_number, account_name, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand to-ink', ?, 1, 1, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          cinemaId,
+          name,
+          city,
+          citySlug,
+          area,
+          address,
+          JSON.stringify(["AC", "Digital Sound"]),
+          basePrice,
+          Math.max(1, branchHallsCount),
+          cacNumber,
+          b.mapsUrl || String(lead.maps_url ?? "") || null,
+          bankName,
+          accountNumber,
+          accountName,
+          now
+        );
+
+      createdCinemas.push({ id: cinemaId, name, city });
+    }
+
+    const primaryCinemaId = createdCinemas[0]?.id;
+    const ownerEmail = String(lead.email || lead.owner_email || "").trim().toLowerCase();
+    const ownerName = String(lead.name || lead.owner_name || "Cinema Admin").trim();
+
+    if (primaryCinemaId && ownerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
+      const existingOwner = tdb.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(ownerEmail);
+      if (!existingOwner) {
+        const tempPassword = crypto.randomBytes(6).toString("base64url");
+        tdb
+          .prepare(
+            `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
+             VALUES (?, ?, ?, 'cinema', ?, 1, ?)`
+          )
+          .run(ownerEmail, ownerName, hashPassword(tempPassword), primaryCinemaId, now);
+        createdAccounts.push({ email: ownerEmail, name: ownerName, role: "Owner", tempPassword });
+      }
+    }
+
+    for (const sc of scanners) {
+      const scEmail = sc.email.trim().toLowerCase();
+      const scName = sc.name.trim() || "Door Scanner";
+      if (!primaryCinemaId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(scEmail)) continue;
+      const existingSc = tdb.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(scEmail);
+      if (!existingSc) {
+        const tempPassword = crypto.randomBytes(6).toString("base64url");
+        tdb
+          .prepare(
+            `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
+             VALUES (?, ?, ?, 'cinema', ?, 0, ?)`
+          )
+          .run(scEmail, scName, hashPassword(tempPassword), primaryCinemaId, now);
+        createdAccounts.push({ email: scEmail, name: scName, role: "Scanner", tempPassword });
+      }
+    }
+
+    tdb
+      .prepare("UPDATE cinema_leads SET status = 'onboarded', updated_at = ? WHERE id = ?")
+      .run(now, leadId);
+  });
+
+  return { ok: true as const, cinemas: createdCinemas, accounts: createdAccounts };
+}
+
+export function getAdminOverview(staff: Staff, query = "") {
+  if (staff.role !== "admin") return null;
+  const db = getDb();
+
+  const totalsRow = db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN total ELSE 0 END), 0) AS gross_sales,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN fee ELSE 0 END), 0) AS platform_fees,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN discount ELSE 0 END), 0) AS total_discounts,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_bookings,
+         COALESCE(SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END), 0) AS refunded_bookings
+       FROM bookings`
+    )
+    .get();
+
+  const paidSeatsRows = db
+    .prepare("SELECT seats, checked_in_at FROM bookings WHERE status = 'paid'")
+    .all();
+  let paidTickets = 0;
+  let checkedInTickets = 0;
+  for (const r of paidSeatsRows) {
+    const count = seatList(r.seats).length;
+    paidTickets += count;
+    if (r.checked_in_at) checkedInTickets += count;
+  }
+
+  const cinemaRows = db
+    .prepare(
+      `SELECT c.id, c.name, c.city, c.area, c.address, c.base_price, c.halls_count,
+              c.active, c.verified, c.cac_number, c.maps_url, c.paystack_subaccount,
+              c.bank_name, c.account_number, c.account_name, c.created_at,
+              COALESCE(SUM(CASE WHEN b.status = 'paid' THEN b.total ELSE 0 END), 0) AS gross_sales,
+              COALESCE(SUM(CASE WHEN b.status = 'paid' THEN b.fee ELSE 0 END), 0) AS platform_fees,
+              COALESCE(COUNT(CASE WHEN b.status = 'paid' THEN 1 END), 0) AS paid_bookings
+       FROM cinemas c
+       LEFT JOIN showtimes s ON s.cinema_id = c.id
+       LEFT JOIN bookings b ON b.showtime_id = s.id
+       GROUP BY c.id
+       ORDER BY c.created_at DESC`
+    )
+    .all()
+    .map((c) => ({
+      id: String(c.id),
+      name: String(c.name),
+      city: String(c.city),
+      area: String(c.area),
+      address: String(c.address),
+      basePrice: Number(c.base_price),
+      hallsCount: Number(c.halls_count ?? 3),
+      active: Number(c.active ?? 1) === 1,
+      verified: Number(c.verified ?? 1) === 1,
+      cacNumber: c.cac_number ? String(c.cac_number) : "",
+      mapsUrl: c.maps_url ? String(c.maps_url) : "",
+      paystackSubaccount: c.paystack_subaccount ? String(c.paystack_subaccount) : "",
+      bankName: c.bank_name ? String(c.bank_name) : "",
+      accountNumber: c.account_number ? String(c.account_number) : "",
+      accountName: c.account_name ? String(c.account_name) : "",
+      grossSales: Number(c.gross_sales ?? 0),
+      platformFees: Number(c.platform_fees ?? 0),
+      paidBookings: Number(c.paid_bookings ?? 0),
+    }));
+
+  const q = query.trim().toLowerCase();
+  const bookingsSql = q
+    ? `SELECT ref, movie_title, cinema_name, city, hall, date_label, time, seats,
+              subtotal, fee, discount, total, name, email, phone, payment_method, status, created_at, paid_at, checked_in_at
+       FROM bookings
+       WHERE lower(ref) LIKE ? OR lower(name) LIKE ? OR lower(email) LIKE ? OR lower(phone) LIKE ?
+          OR lower(movie_title) LIKE ? OR lower(cinema_name) LIKE ?
+       ORDER BY COALESCE(paid_at, created_at) DESC
+       LIMIT 60`
+    : `SELECT ref, movie_title, cinema_name, city, hall, date_label, time, seats,
+              subtotal, fee, discount, total, name, email, phone, payment_method, status, created_at, paid_at, checked_in_at
+       FROM bookings
+       ORDER BY COALESCE(paid_at, created_at) DESC
+       LIMIT 60`;
+  const like = `%${q}%`;
+  const bookingsRows = q
+    ? db.prepare(bookingsSql).all(like, like, like, like, like, like)
+    : db.prepare(bookingsSql).all();
+
+  const bookings = bookingsRows.map((b) => ({
+    ref: String(b.ref),
+    movieTitle: String(b.movie_title),
+    cinemaName: String(b.cinema_name),
+    city: String(b.city),
+    hall: String(b.hall),
+    dateLabel: String(b.date_label),
+    time: String(b.time),
+    seats: seatList(b.seats),
+    subtotal: Number(b.subtotal),
+    fee: Number(b.fee),
+    discount: Number(b.discount ?? 0),
+    total: Number(b.total),
+    name: String(b.name),
+    email: String(b.email),
+    phone: String(b.phone),
+    paymentMethod: b.payment_method ? String(b.payment_method) : "online",
+    status: String(b.status),
+    checkedInAt: b.checked_in_at ? Number(b.checked_in_at) : null,
+    createdAt: Number(b.paid_at ?? b.created_at),
+  }));
+
+  const parseLeadJson = <T,>(raw: unknown): T[] => {
+    if (typeof raw !== "string" || !raw) return [];
+    try {
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? (v as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const leads = db
+    .prepare(
+      `SELECT id, cinema, city, area, address, cac_number, maps_url, halls_count,
+              name, phone, email, status, notes, created_at,
+              registered_business_name, business_phone, business_email,
+              owner_name, owner_phone, owner_email,
+              signatory_name, signatory_role, signatory_phone, signatory_email,
+              bank_name, account_number, account_name,
+              ticket_prices, usual_showtimes, online_seats_allocation,
+              branches_json, halls_json, scanners_json,
+              cac_certificate_path, cac_certificate_name,
+              signed_agreement_path, signed_agreement_name
+       FROM cinema_leads ORDER BY created_at DESC LIMIT 100`
+    )
+    .all()
+    .map((l) => ({
+      id: Number(l.id),
+      cinema: String(l.cinema ?? ""),
+      city: String(l.city ?? ""),
+      area: l.area ? String(l.area) : "",
+      address: l.address ? String(l.address) : "",
+      cac_number: l.cac_number ? String(l.cac_number) : "",
+      maps_url: l.maps_url ? String(l.maps_url) : "",
+      halls_count: l.halls_count ? Number(l.halls_count) : 0,
+      name: String(l.name ?? ""),
+      phone: String(l.phone ?? ""),
+      email: String(l.email ?? ""),
+      status: String(l.status ?? "new"),
+      notes: l.notes ? String(l.notes) : "",
+      created_at: Number(l.created_at ?? 0),
+      registered_business_name: l.registered_business_name ? String(l.registered_business_name) : "",
+      business_phone: l.business_phone ? String(l.business_phone) : "",
+      business_email: l.business_email ? String(l.business_email) : "",
+      owner_name: l.owner_name ? String(l.owner_name) : "",
+      owner_phone: l.owner_phone ? String(l.owner_phone) : "",
+      owner_email: l.owner_email ? String(l.owner_email) : "",
+      signatory_name: l.signatory_name ? String(l.signatory_name) : "",
+      signatory_role: l.signatory_role ? String(l.signatory_role) : "",
+      signatory_phone: l.signatory_phone ? String(l.signatory_phone) : "",
+      signatory_email: l.signatory_email ? String(l.signatory_email) : "",
+      bank_name: l.bank_name ? String(l.bank_name) : "",
+      account_number: l.account_number ? String(l.account_number) : "",
+      account_name: l.account_name ? String(l.account_name) : "",
+      ticket_prices: l.ticket_prices ? String(l.ticket_prices) : "",
+      usual_showtimes: l.usual_showtimes ? String(l.usual_showtimes) : "",
+      online_seats_allocation: l.online_seats_allocation ? String(l.online_seats_allocation) : "",
+      branches: parseLeadJson<PartnerBranch>(l.branches_json),
+      halls: parseLeadJson<PartnerHall>(l.halls_json),
+      scanners: parseLeadJson<PartnerScanner>(l.scanners_json),
+      has_cac_certificate: Boolean(l.cac_certificate_path),
+      cac_certificate_name: l.cac_certificate_name ? String(l.cac_certificate_name) : "",
+      has_signed_agreement: Boolean(l.signed_agreement_path),
+      signed_agreement_name: l.signed_agreement_name ? String(l.signed_agreement_name) : "",
+    }));
+
+  const movies = listMovies();
+  const promos = db
+    .prepare("SELECT * FROM promo_codes ORDER BY code ASC")
+    .all()
+    .map((p) => ({
+      code: String(p.code),
+      description: String(p.description),
+      discountType: String(p.discount_type),
+      discountValue: Number(p.discount_value),
+      minSubtotal: Number(p.min_subtotal),
+      maxDiscount: p.max_discount ? Number(p.max_discount) : null,
+      active: Number(p.active) === 1,
+      usesCount: Number(p.uses_count ?? 0),
+    }));
+
+  const staffUsers = db
+    .prepare("SELECT id, email, name, role, cinema_id, is_owner, created_at FROM staff ORDER BY created_at DESC")
+    .all()
+    .map((u) => ({
+      id: Number(u.id),
+      email: String(u.email),
+      name: String(u.name),
+      role: String(u.role),
+      cinemaId: u.cinema_id ? String(u.cinema_id) : null,
+      isOwner: Number(u.is_owner ?? 0) === 1,
+      createdAt: Number(u.created_at),
+    }));
+
+  return {
+    totals: {
+      grossSales: Number(totalsRow?.gross_sales ?? 0),
+      platformFees: Number(totalsRow?.platform_fees ?? 0),
+      totalDiscounts: Number(totalsRow?.total_discounts ?? 0),
+      paidBookings: Number(totalsRow?.paid_bookings ?? 0),
+      refundedBookings: Number(totalsRow?.refunded_bookings ?? 0),
+      paidTickets,
+      checkedInTickets,
+      totalCinemas: cinemaRows.length,
+      activeCinemas: cinemaRows.filter((c) => c.active).length,
+      pendingCinemas: cinemaRows.filter((c) => !c.verified).length,
+      pendingLeads: leads.filter((l) => l.status === "new" || l.status === "contacted").length,
+      totalMovies: movies.length,
+    },
+    cinemas: cinemaRows,
+    bookings,
+    leads,
+    movies,
+    promos,
+    staffUsers,
+  };
 }
