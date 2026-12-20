@@ -1,0 +1,3 @@
+{$SITE_DOMAIN:localhost} {
+	reverse_proxy seatnaija:3000
+}
