@@ -110,7 +110,7 @@ describe("seeded database integrity", () => {
     const movies = Number(db.prepare("SELECT COUNT(*) AS n FROM movies").get().n);
     const showtimes = Number(db.prepare("SELECT COUNT(*) AS n FROM showtimes").get().n);
 
-    assert.ok(cities >= 1, "expected at least 1 city");
+    assert.equal(cities, 37, "expected all 36 Nigerian states plus FCT Abuja");
     assert.ok(cinemas >= 1, "expected at least 1 cinema");
     assert.ok(movies >= 1, "expected at least 1 movie");
     assert.ok(showtimes >= 1, "expected at least 1 showtime");

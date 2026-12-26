@@ -205,11 +205,11 @@ function ensureColumn(db: DB, table: string, col: string, ddl: string) {
 function seedCatalog(db: DB) {
   db.exec("BEGIN IMMEDIATE");
   try {
-    const cityCount = Number(db.prepare("SELECT COUNT(*) AS n FROM cities").get()?.n ?? 0);
-    if (cityCount === 0) {
-      const ins = db.prepare("INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, ?)");
-      seedCities.forEach((c, i) => ins.run(c.slug, c.name, i));
-    }
+    const ins = db.prepare(
+      `INSERT INTO cities (slug, name, sort_order) VALUES (?, ?, ?)
+       ON CONFLICT(slug) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order`
+    );
+    seedCities.forEach((c, i) => ins.run(c.slug, c.name, i));
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");

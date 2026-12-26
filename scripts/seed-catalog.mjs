@@ -5,7 +5,41 @@ import path from "node:path";
 const CITIES = [
   { name: "Abuja", slug: "abuja" },
   { name: "Lagos", slug: "lagos" },
-  { name: "Port Harcourt", slug: "port-harcourt" },
+  { name: "Port Harcourt (Rivers)", slug: "port-harcourt" },
+  { name: "Abia", slug: "abia" },
+  { name: "Adamawa", slug: "adamawa" },
+  { name: "Akwa Ibom", slug: "akwa-ibom" },
+  { name: "Anambra", slug: "anambra" },
+  { name: "Bauchi", slug: "bauchi" },
+  { name: "Bayelsa", slug: "bayelsa" },
+  { name: "Benue", slug: "benue" },
+  { name: "Borno", slug: "borno" },
+  { name: "Cross River", slug: "cross-river" },
+  { name: "Delta", slug: "delta" },
+  { name: "Ebonyi", slug: "ebonyi" },
+  { name: "Edo", slug: "edo" },
+  { name: "Ekiti", slug: "ekiti" },
+  { name: "Enugu", slug: "enugu" },
+  { name: "Gombe", slug: "gombe" },
+  { name: "Imo", slug: "imo" },
+  { name: "Jigawa", slug: "jigawa" },
+  { name: "Kaduna", slug: "kaduna" },
+  { name: "Kano", slug: "kano" },
+  { name: "Katsina", slug: "katsina" },
+  { name: "Kebbi", slug: "kebbi" },
+  { name: "Kogi", slug: "kogi" },
+  { name: "Kwara", slug: "kwara" },
+  { name: "Nasarawa", slug: "nasarawa" },
+  { name: "Niger", slug: "niger" },
+  { name: "Ogun", slug: "ogun" },
+  { name: "Ondo", slug: "ondo" },
+  { name: "Osun", slug: "osun" },
+  { name: "Oyo", slug: "oyo" },
+  { name: "Plateau", slug: "plateau" },
+  { name: "Sokoto", slug: "sokoto" },
+  { name: "Taraba", slug: "taraba" },
+  { name: "Yobe", slug: "yobe" },
+  { name: "Zamfara", slug: "zamfara" },
 ];
 
 const CINEMAS = [
@@ -223,7 +257,8 @@ db.exec(`
 const now = Date.now();
 
 const insertCity = db.prepare(
-  "INSERT OR IGNORE INTO cities (slug, name, sort_order) VALUES (?, ?, ?)"
+  `INSERT INTO cities (slug, name, sort_order) VALUES (?, ?, ?)
+   ON CONFLICT(slug) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order`
 );
 CITIES.forEach((c, i) => insertCity.run(c.slug, c.name, i));
 

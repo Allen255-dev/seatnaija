@@ -66,7 +66,7 @@ export default function Home() {
 
   const stats = [
     { value: String(cinemas.length), label: "partner cinemas" },
-    { value: String(cities.length), label: "cities" },
+    { value: String(cities.length), label: "regions & FCT" },
     { value: String(todayShows.length), label: "shows today" },
     { value: formatNaira(lowest), label: "tickets from" },
   ];
@@ -77,7 +77,7 @@ export default function Home() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-sm text-white/80">
             <span className="h-2 w-2 rounded-full bg-brand shadow-[0_0_10px_rgba(37,240,140,0.9)]" />
-            Now booking in {cities.map((c) => c.name).join(", ")}
+            Now booking across all {cities.length} regions of Nigeria
           </span>
           <h1 className="mt-6 text-[2.6rem] font-bold leading-[1.04] sm:text-6xl lg:text-[4rem]">
             Movies across <span className="text-brand">Nigeria.</span> One place to book.

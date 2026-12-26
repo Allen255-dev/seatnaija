@@ -49,8 +49,11 @@ export default function Footer() {
             ]}
           />
           <Col
-            title="Cities"
-            items={cities.map((c) => ({ href: `/city/${c.slug}`, label: c.name }))}
+            title="Regions"
+            items={[
+              ...cities.slice(0, 5).map((c) => ({ href: `/city/${c.slug}`, label: c.name })),
+              { href: "/cinemas#all-regions", label: `All ${cities.length} regions →` },
+            ]}
           />
           <Col
             title="Pay with"
