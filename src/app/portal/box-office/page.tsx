@@ -5,6 +5,7 @@ import Link from "next/link";
 import { portalFetch } from "@/lib/portalClient";
 import { formatNaira } from "@/utils/formatNaira";
 import { displayTicketPrice } from "@/lib/pricing";
+import { ROWS, SEATS_PER_ROW } from "@/lib/seats";
 
 type ShowtimeRow = {
   id: string;
@@ -20,8 +21,8 @@ type ShowtimeRow = {
 
 type CinemaItem = { id: string; name: string };
 
-const ALL_SEATS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].flatMap((r) =>
-  Array.from({ length: 10 }, (_, i) => `${r}${i + 1}`)
+const ALL_SEATS = ROWS.flatMap((r) =>
+  Array.from({ length: SEATS_PER_ROW }, (_, i) => `${r}${i + 1}`)
 );
 
 export default function BoxOfficePage() {
@@ -200,7 +201,7 @@ export default function BoxOfficePage() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
             Pick seats ({selectedSeats.length} selected)
           </p>
-          <div className="grid grid-cols-10 gap-1.5">
+          <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-12">
             {ALL_SEATS.map((seat) => {
               const taken = unavailable.has(seat);
               const active = selectedSeats.includes(seat);

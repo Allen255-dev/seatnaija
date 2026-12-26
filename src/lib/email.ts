@@ -83,44 +83,31 @@ export async function sendTicketEmail(params: {
     return { sent: false as const, reason: "skipped" as const };
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng";
+  const baseUrl = (process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng").replace(/\/$/, "");
   const ticketUrl = `${baseUrl}/t/${encodeURIComponent(params.ref)}`;
-  const from = process.env.EMAIL_FROM || "SeatNaija <tickets@seatnaija.ng>";
+  const e = escapeHtml;
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: [params.to],
-        subject: `Your SeatNaija Ticket: ${params.movieTitle} (${params.ref})`,
-        html: `
-          <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0f17;color:#f8fafc;border-radius:16px;">
-            <h2 style="margin:0 0 8px;color:#f5c451;">SeatNaija Ticket Confirmed</h2>
-            <p style="margin:0 0 16px;color:#cbd5e1;">Hi ${params.name}, your seats are confirmed.</p>
-            <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:16px;">
-              <p style="margin:4px 0;"><strong>Movie:</strong> ${params.movieTitle}</p>
-              <p style="margin:4px 0;"><strong>Cinema:</strong> ${params.cinemaName}</p>
-              <p style="margin:4px 0;"><strong>When:</strong> ${params.dateLabel} at ${params.time}</p>
-              <p style="margin:4px 0;"><strong>Seats:</strong> ${params.seats.join(", ")}</p>
-              <p style="margin:4px 0;"><strong>Total Paid:</strong> ₦${params.total.toLocaleString("en-NG")}</p>
-              <p style="margin:4px 0;"><strong>Reference:</strong> ${params.ref}</p>
-            </div>
-            <a href="${ticketUrl}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
-              Open QR Ticket
-            </a>
-          </div>
-        `,
-      }),
-    });
-    return { sent: res.ok };
-  } catch {
-    return { sent: false as const, reason: "network" as const };
-  }
+  return sendResendEmail({
+    to: [params.to],
+    subject: `Your SeatNaija Ticket: ${params.movieTitle} (${params.ref})`,
+    html: `
+      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0f17;color:#f8fafc;border-radius:16px;">
+        <h2 style="margin:0 0 8px;color:#f5c451;">SeatNaija Ticket Confirmed</h2>
+        <p style="margin:0 0 16px;color:#cbd5e1;">Hi ${e(params.name)}, your seats are confirmed.</p>
+        <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:16px;">
+          <p style="margin:4px 0;"><strong>Movie:</strong> ${e(params.movieTitle)}</p>
+          <p style="margin:4px 0;"><strong>Cinema:</strong> ${e(params.cinemaName)}</p>
+          <p style="margin:4px 0;"><strong>When:</strong> ${e(params.dateLabel)} at ${e(params.time)}</p>
+          <p style="margin:4px 0;"><strong>Seats:</strong> ${e(params.seats.join(", "))}</p>
+          <p style="margin:4px 0;"><strong>Total Paid:</strong> ₦${params.total.toLocaleString("en-NG")}</p>
+          <p style="margin:4px 0;"><strong>Reference:</strong> ${e(params.ref)}</p>
+        </div>
+        <a href="${e(ticketUrl)}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+          Open QR Ticket
+        </a>
+      </div>
+    `,
+  });
 }
 
 export async function sendPartnerOnboardingEmail(app: PartnerApplicationEmail) {
