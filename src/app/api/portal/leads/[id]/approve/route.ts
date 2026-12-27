@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { sendPartnerApprovedEmails } from "@/lib/email";
+import { getRequestOrigin, sendPartnerApprovedEmails } from "@/lib/email";
 import { getStaff } from "@/lib/staffAuth";
 import { approveAndOnboardLead } from "@/lib/portalService";
 import { noStore, safe } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return safe(async () => {
     const staff = await getStaff();
     if (!staff) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
@@ -33,6 +33,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       cinemas: r.cinemas,
       accounts: r.accounts,
       contactEmails,
+      baseUrl: getRequestOrigin(req),
     });
 
     return NextResponse.json({ ...r, emailStatus }, { headers: noStore });

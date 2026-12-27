@@ -10,18 +10,41 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+export function getRequestOrigin(req?: Request): string | undefined {
+  if (!req) return undefined;
+  const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = fwdHost || req.headers.get("host")?.trim();
+  if (host) {
+    const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const proto = fwdProto || (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
+    return `${proto}://${host}`;
+  }
+  try {
+    return new URL(req.url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveBaseUrl(requestOrigin?: string): string {
+  const configured = (process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (requestOrigin) return requestOrigin.replace(/\/+$/, "");
+  return "https://seatnaija.ng";
+}
+
 async function sendResendEmail(payload: {
   to: string[];
   subject: string;
   html: string;
-}): Promise<{ sent: boolean; reason?: string }> {
+}): Promise<{ sent: boolean; reason?: string; error?: string }> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
-    return { sent: false, reason: "missing_api_key" };
+    return { sent: false, reason: "missing_api_key", error: "RESEND_API_KEY is not configured." };
   }
   const to = [...new Set(payload.to.map((e) => e.trim()).filter((e) => e.includes("@")))];
   if (to.length === 0) {
-    return { sent: false, reason: "no_recipient" };
+    return { sent: false, reason: "no_recipient", error: "No valid recipient email address." };
   }
   const from = process.env.EMAIL_FROM || "SeatNaija <onboarding@resend.dev>";
 
@@ -41,13 +64,21 @@ async function sendResendEmail(payload: {
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      console.error("Resend email failed:", res.status, errText);
-      return { sent: false, reason: `http_${res.status}` };
+      console.error("Resend email failed:", res.status, "to:", to.join(", "), errText);
+      let friendly = errText.slice(0, 200);
+      try {
+        const parsed = JSON.parse(errText) as { message?: string };
+        if (parsed.message) friendly = parsed.message;
+      } catch {}
+      if (res.status === 403 && from.includes("onboarding@resend.dev")) {
+        friendly = `${friendly} (Tip: verify your domain in Resend and set EMAIL_FROM to an address on that domain to email external recipients.)`;
+      }
+      return { sent: false, reason: `http_${res.status}`, error: friendly };
     }
     return { sent: true };
   } catch (err) {
     console.error("Resend network error:", err);
-    return { sent: false, reason: "network" };
+    return { sent: false, reason: "network", error: "Network error reaching Resend." };
   }
 }
 
@@ -110,13 +141,12 @@ export async function sendTicketEmail(params: {
   });
 }
 
-export async function sendPartnerOnboardingEmail(app: PartnerApplicationEmail) {
+export async function sendPartnerOnboardingEmail(
+  app: PartnerApplicationEmail,
+  options?: { baseUrl?: string }
+) {
   const recipients = getAdminRecipients();
-  if (recipients.length === 0) {
-    return { sent: false as const, reason: "no_recipient" as const };
-  }
-
-  const baseUrl = (process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng").replace(/\/$/, "");
+  const baseUrl = resolveBaseUrl(options?.baseUrl);
   const adminUrl = `${baseUrl}/admin`;
   const e = escapeHtml;
 
@@ -216,7 +246,7 @@ export async function sendPartnerOnboardingEmail(app: PartnerApplicationEmail) {
     `,
   });
 
-  // Also send confirmation receipt to the cinema applicant
+  // Always attempt confirmation receipt to the cinema applicant even if admin recipients are empty.
   const cinemaResult = await sendResendEmail({
     to: [app.contactEmail, app.businessEmail, app.ownerEmail],
     subject: `SeatNaija Application Received: ${app.registeredBusinessName} (#${app.leadId})`,
@@ -232,15 +262,23 @@ export async function sendPartnerOnboardingEmail(app: PartnerApplicationEmail) {
           <p style="margin:4px 0;"><strong>Branches Submitted:</strong> ${app.branches.length}</p>
           <p style="margin:4px 0;"><strong>Halls Submitted:</strong> ${app.halls.length}</p>
         </div>
-        <p style="margin:0;color:#cbd5e1;">
+        <p style="margin:0 0 16px;color:#cbd5e1;">
           Our verification team is reviewing your CAC certificate, venue details, and signed agreement.
           You will receive an email with your Cinema Portal login details as soon as your cinema is approved.
         </p>
+        <a href="${e(baseUrl)}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+          Visit SeatNaija
+        </a>
       </div>
     `,
   });
 
-  return { adminSent: adminResult.sent, cinemaSent: cinemaResult.sent };
+  return {
+    adminSent: adminResult.sent,
+    adminError: adminResult.error ?? null,
+    cinemaSent: cinemaResult.sent,
+    cinemaError: cinemaResult.error ?? null,
+  };
 }
 
 export async function sendPartnerApprovedEmails(params: {
@@ -249,8 +287,9 @@ export async function sendPartnerApprovedEmails(params: {
   cinemas: { id: string; name: string; city: string }[];
   accounts: { email: string; name: string; role: string; tempPassword: string }[];
   contactEmails: string[];
+  baseUrl?: string;
 }) {
-  const baseUrl = (process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://seatnaija.ng").replace(/\/$/, "");
+  const baseUrl = resolveBaseUrl(params.baseUrl);
   const portalLoginUrl = `${baseUrl}/portal/login`;
   const adminUrl = `${baseUrl}/admin`;
   const e = escapeHtml;
@@ -320,5 +359,10 @@ export async function sendPartnerApprovedEmails(params: {
     `,
   });
 
-  return { cinemaSent: cinemaResult.sent, adminSent: adminResult.sent };
+  return {
+    cinemaSent: cinemaResult.sent,
+    cinemaError: cinemaResult.error ?? null,
+    adminSent: adminResult.sent,
+    adminError: adminResult.error ?? null,
+  };
 }

@@ -423,7 +423,15 @@ export default function PortalManagePage() {
         cinemas: d.cinemas ?? [],
         accounts: d.accounts ?? [],
       });
-      setMsg(`Application #${id} approved and onboarded.`);
+      if (d.emailStatus && d.emailStatus.cinemaSent === false) {
+        setErr(
+          `Application #${id} was approved and onboarded, but the email to the cinema could not be sent: ${
+            d.emailStatus.cinemaError || "check RESEND_API_KEY and EMAIL_FROM"
+          }`
+        );
+      } else {
+        setMsg(`Application #${id} approved, onboarded, and confirmation email sent.`);
+      }
       await load(cinemaId);
     } finally {
       setApprovingId(null);

@@ -944,8 +944,11 @@ export function updateLeadStatus(staff: Staff, leadId: number, status: unknown, 
   }
   const cleanNotes = typeof notes === "string" ? notes.trim().slice(0, 300) : null;
   const db = getDb();
-  const existing = db.prepare("SELECT id FROM cinema_leads WHERE id = ?").get(leadId);
+  const existing = db.prepare("SELECT id, status FROM cinema_leads WHERE id = ?").get(leadId);
   if (!existing) return fail(404, "Lead not found.");
+  if (status === "onboarded" && String(existing.status) !== "onboarded") {
+    return fail(400, 'Use the "Approve & Onboard" button to onboard this cinema and create staff accounts.');
+  }
   db.prepare("UPDATE cinema_leads SET status = ?, notes = COALESCE(?, notes), updated_at = ? WHERE id = ?").run(
     status,
     cleanNotes,

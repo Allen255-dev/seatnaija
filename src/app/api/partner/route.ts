@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { sendPartnerOnboardingEmail } from "@/lib/email";
+import { getRequestOrigin, sendPartnerOnboardingEmail } from "@/lib/email";
 import { safe } from "@/lib/http";
 import { clientIp, createRateLimiter } from "@/lib/rateLimit";
 import type { PartnerBranch, PartnerHall, PartnerScanner } from "@/types";
@@ -291,35 +291,38 @@ export async function POST(req: Request) {
 
     const leadId = Number(result.lastInsertRowid ?? 0);
 
-    await sendPartnerOnboardingEmail({
-      leadId,
-      registeredBusinessName,
-      cacNumber,
-      businessPhone,
-      businessEmail,
-      ownerName,
-      ownerPhone,
-      ownerEmail,
-      contactName,
-      contactPhone,
-      contactEmail,
-      signatoryName,
-      signatoryRole,
-      signatoryPhone,
-      signatoryEmail,
-      bankName,
-      accountNumber,
-      accountName,
-      branches,
-      halls,
-      ticketPrices,
-      usualShowtimes,
-      onlineSeatsAllocation,
-      scanners,
-      cacCertificateName: cacDoc.originalName,
-      signedAgreementName: agreementDoc.originalName,
-    });
+    const emailStatus = await sendPartnerOnboardingEmail(
+      {
+        leadId,
+        registeredBusinessName,
+        cacNumber,
+        businessPhone,
+        businessEmail,
+        ownerName,
+        ownerPhone,
+        ownerEmail,
+        contactName,
+        contactPhone,
+        contactEmail,
+        signatoryName,
+        signatoryRole,
+        signatoryPhone,
+        signatoryEmail,
+        bankName,
+        accountNumber,
+        accountName,
+        branches,
+        halls,
+        ticketPrices,
+        usualShowtimes,
+        onlineSeatsAllocation,
+        scanners,
+        cacCertificateName: cacDoc.originalName,
+        signedAgreementName: agreementDoc.originalName,
+      },
+      { baseUrl: getRequestOrigin(req) }
+    );
 
-    return NextResponse.json({ ok: true, id: leadId }, { status: 201 });
+    return NextResponse.json({ ok: true, id: leadId, emailStatus }, { status: 201 });
   });
 }

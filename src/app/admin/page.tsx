@@ -174,13 +174,24 @@ export default function AdminDashboardPage() {
   }, [load]);
 
   async function updateLeadStatus(id: number, status: string) {
+    if (status === "onboarded") {
+      await approveLead(id);
+      return;
+    }
     setErr("");
+    setMsg("");
     const res = await fetch(`/api/portal/leads/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
-    if (res.ok) await load(query);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setErr(d.error ?? "Could not update application status.");
+      return;
+    }
+    setMsg(`Application #${id} marked as ${status}.`);
+    await load(query);
   }
 
   async function approveLead(id: number) {
@@ -199,7 +210,15 @@ export default function AdminDashboardPage() {
         cinemas: d.cinemas ?? [],
         accounts: d.accounts ?? [],
       });
-      setMsg(`Application #${id} approved and onboarded.`);
+      if (d.emailStatus && d.emailStatus.cinemaSent === false) {
+        setErr(
+          `Application #${id} was approved and onboarded, but the email to the cinema could not be sent: ${
+            d.emailStatus.cinemaError || "check RESEND_API_KEY and EMAIL_FROM"
+          }`
+        );
+      } else {
+        setMsg(`Application #${id} approved, onboarded, and confirmation email sent.`);
+      }
       await load(query);
     } finally {
       setApprovingId(null);
@@ -447,8 +466,10 @@ export default function AdminDashboardPage() {
                       </button>
                     )}
                     <select
+                      aria-label={`Status for application ${l.id}`}
                       className="field w-auto text-xs"
                       value={l.status}
+                      disabled={approvingId === l.id}
                       onChange={(e) => void updateLeadStatus(l.id, e.target.value)}
                     >
                       {["new", "contacted", "onboarded", "archived"].map((st) => (
