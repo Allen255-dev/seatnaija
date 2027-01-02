@@ -81,22 +81,37 @@ export default function PartnerAgreementPage() {
         <section className="space-y-4 border-t border-white/15 pt-6 print:border-black/20">
           <h2 className="text-base font-bold text-white print:text-black">5. Authorized Signature</h2>
           <div className="grid gap-6 sm:grid-cols-2">
-            <div className="space-y-3 rounded-xl border border-white/15 p-4 print:border-black/30">
+            <div className="space-y-4 rounded-xl border border-white/15 p-4 print:border-black/30">
               <p className="text-xs font-semibold uppercase text-white/60 print:text-black/70">
                 For Partner Cinema
               </p>
-              <p>Registered Business Name: ___________________________</p>
-              <p>Authorized Signatory Name: __________________________</p>
-              <p>Role / Title: ______________________________________</p>
-              <p>Signature &amp; Date: __________________________________</p>
+              <div>
+                <p className="text-xs text-white/75 print:text-black">Registered Business Name:</p>
+                <div className="mt-5 border-b border-white/35 print:border-black/60" />
+              </div>
+              <div>
+                <p className="text-xs text-white/75 print:text-black">Authorized Signatory Name:</p>
+                <div className="mt-5 border-b border-white/35 print:border-black/60" />
+              </div>
+              <div>
+                <p className="text-xs text-white/75 print:text-black">Role / Title:</p>
+                <div className="mt-5 border-b border-white/35 print:border-black/60" />
+              </div>
+              <div>
+                <p className="text-xs text-white/75 print:text-black">Signature &amp; Date:</p>
+                <div className="mt-5 border-b border-white/35 print:border-black/60" />
+              </div>
             </div>
-            <div className="space-y-3 rounded-xl border border-white/15 p-4 print:border-black/30">
+            <div className="space-y-4 rounded-xl border border-white/15 p-4 print:border-black/30">
               <p className="text-xs font-semibold uppercase text-white/60 print:text-black/70">
                 For SeatNaija
               </p>
               <p>Representative: SeatNaija Operations</p>
               <p>Verification Status: Pending Review</p>
-              <p>Signature &amp; Date: __________________________________</p>
+              <div>
+                <p className="text-xs text-white/75 print:text-black">Signature &amp; Date:</p>
+                <div className="mt-5 border-b border-white/35 print:border-black/60" />
+              </div>
             </div>
           </div>
         </section>
