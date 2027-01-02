@@ -75,12 +75,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/portal/schedule" className="chip">
-            Showtime Scheduler
-          </Link>
-          <Link href="/portal" className="chip">
-            Cinema Portal
-          </Link>
           <button type="button" onClick={signOut} className="chip">
             Sign out
           </button>

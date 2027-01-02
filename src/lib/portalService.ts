@@ -5,7 +5,7 @@ import { getCinema, getMovie, getShowtime, listCinemas, listMovies, listShowtime
 import { HALL_CAPACITY } from "./seats";
 import { isValidSeat } from "./bookingService";
 import { formatShowDate, lagosIsoDate } from "@/utils/dates";
-import { hashPassword, type Staff } from "./staffAuth";
+import { INVITE_MS, hashPassword, type Staff } from "./staffAuth";
 
 export const CAPACITY = HALL_CAPACITY;
 
@@ -721,8 +721,8 @@ export function upsertMovie(
   } else {
     db.prepare(
       `INSERT INTO movies
-       (id, title, genres, duration, rating, language, synopsis, status, gradient, poster_url, director, cast_list, tagline, trailer_note, featured, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand via-gold/50 to-ink', ?, ?, ?, ?, ?, ?, ?)`
+       (id, title, genres, duration, rating, language, synopsis, status, gradient, poster_url, director, cast_list, tagline, trailer_note, featured, cinema_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'from-brand via-gold/50 to-ink', ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       title,
@@ -738,6 +738,7 @@ export function upsertMovie(
       tagline,
       trailerNote,
       featured,
+      staff.cinemaId ?? null,
       Date.now()
     );
   }
@@ -1155,13 +1156,6 @@ export function togglePromoStatus(staff: Staff, code: string, active: boolean) {
 
 export function approveAndOnboardLead(staff: Staff, leadId: number) {
   if (staff.role !== "admin") return fail(403, "Admin access required.");
-  const db = getDb();
-  const lead = db.prepare("SELECT * FROM cinema_leads WHERE id = ?").get(leadId);
-  if (!lead) return fail(404, "Application not found.");
-  if (String(lead.status) === "onboarded") {
-    return fail(409, "This application has already been onboarded.");
-  }
-
   const parseJson = <T,>(raw: unknown): T[] => {
     if (typeof raw !== "string" || !raw) return [];
     try {
@@ -1172,36 +1166,71 @@ export function approveAndOnboardLead(staff: Staff, leadId: number) {
     }
   };
 
-  const branches = parseJson<PartnerBranch>(lead.branches_json);
-  if (branches.length === 0) {
-    branches.push({
-      name: String(lead.cinema ?? "").trim(),
-      city: String(lead.city ?? "").trim(),
-      area: String(lead.area ?? "").trim() || "Central",
-      address: String(lead.address ?? "").trim() || "Address pending",
-      mapsUrl: String(lead.maps_url ?? "").trim(),
-    });
-  }
-
-  const halls = parseJson<PartnerHall>(lead.halls_json);
-  const scanners = parseJson<PartnerScanner>(lead.scanners_json);
-
-  const priceMatch = String(lead.ticket_prices ?? "")
-    .replace(/,/g, "")
-    .match(/\b(\d{3,6})\b/);
-  const parsedPrice = priceMatch ? Number(priceMatch[1]) : 4000;
-  const basePrice = parsedPrice >= 500 && parsedPrice <= 100000 ? parsedPrice : 4000;
-
-  const cacNumber = String(lead.cac_number ?? "").trim().toUpperCase() || null;
-  const bankName = String(lead.bank_name ?? "").trim() || null;
-  const accountNumber = String(lead.account_number ?? "").trim() || null;
-  const accountName = String(lead.account_name ?? "").trim() || null;
-
   const createdCinemas: { id: string; name: string; city: string }[] = [];
-  const createdAccounts: { email: string; name: string; role: string; tempPassword: string }[] = [];
+  const createdAccounts: {
+    email: string;
+    name: string;
+    role: string;
+    inviteToken: string;
+  }[] = [];
   const now = Date.now();
+  const sha = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
 
-  tx((tdb) => {
+  const txResult = tx((tdb) => {
+    const lead = tdb.prepare("SELECT * FROM cinema_leads WHERE id = ?").get(leadId);
+    if (!lead) return fail(404, "Application not found.");
+    if (String(lead.status) === "onboarded") {
+      return fail(409, "This application has already been approved and onboarded.");
+    }
+
+    const branches = parseJson<PartnerBranch>(lead.branches_json);
+    if (branches.length === 0) {
+      branches.push({
+        name: String(lead.cinema ?? "").trim(),
+        city: String(lead.city ?? "").trim(),
+        area: String(lead.area ?? "").trim() || "Central",
+        address: String(lead.address ?? "").trim() || "Address pending",
+        mapsUrl: String(lead.maps_url ?? "").trim(),
+      });
+    }
+
+    const halls = parseJson<PartnerHall>(lead.halls_json);
+    const scanners = parseJson<PartnerScanner>(lead.scanners_json);
+
+    const priceMatch = String(lead.ticket_prices ?? "")
+      .replace(/,/g, "")
+      .match(/\b(\d{3,6})\b/);
+    const parsedPrice = priceMatch ? Number(priceMatch[1]) : 4000;
+    const basePrice = parsedPrice >= 500 && parsedPrice <= 100000 ? parsedPrice : 4000;
+
+    const cacNumber = String(lead.cac_number ?? "").trim().toUpperCase() || null;
+    const bankName = String(lead.bank_name ?? "").trim() || null;
+    const accountNumber = String(lead.account_number ?? "").trim() || null;
+    const accountName = String(lead.account_name ?? "").trim() || null;
+
+    if (cacNumber) {
+      const dupCac = tdb
+        .prepare("SELECT name, city FROM cinemas WHERE upper(cac_number) = ? LIMIT 1")
+        .get(cacNumber);
+      if (dupCac) {
+        return fail(
+          409,
+          `A cinema with CAC number ${cacNumber} is already onboarded (${String(dupCac.name)}, ${String(dupCac.city)}).`
+        );
+      }
+    }
+
+    for (const b of branches) {
+      const city = b.city.trim() || "Lagos";
+      const name = b.name.trim() || String(lead.cinema ?? "Partner Cinema");
+      const dupBranch = tdb
+        .prepare("SELECT id FROM cinemas WHERE lower(name) = lower(?) AND lower(city) = lower(?) LIMIT 1")
+        .get(name, city);
+      if (dupBranch) {
+        return fail(409, `Cinema "${name}" in ${city} is already onboarded.`);
+      }
+    }
+
     for (const b of branches) {
       const city = b.city.trim() || "Lagos";
       const area = b.area.trim() || "Central";
@@ -1256,14 +1285,24 @@ export function approveAndOnboardLead(staff: Staff, leadId: number) {
     if (primaryCinemaId && ownerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
       const existingOwner = tdb.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(ownerEmail);
       if (!existingOwner) {
-        const tempPassword = crypto.randomBytes(6).toString("base64url");
-        tdb
+        const placeholderPass = crypto.randomBytes(24).toString("base64url");
+        const ins = tdb
           .prepare(
             `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
              VALUES (?, ?, ?, 'cinema', ?, 1, ?)`
           )
-          .run(ownerEmail, ownerName, hashPassword(tempPassword), primaryCinemaId, now);
-        createdAccounts.push({ email: ownerEmail, name: ownerName, role: "Owner", tempPassword });
+          .run(ownerEmail, ownerName, hashPassword(placeholderPass), primaryCinemaId, now) as {
+          lastInsertRowid?: number;
+        };
+        const staffId = Number(ins.lastInsertRowid ?? 0);
+        const inviteToken = crypto.randomBytes(32).toString("base64url");
+        tdb
+          .prepare(
+            `INSERT INTO staff_invites (token_hash, staff_id, email, cinema_id, expires_at, used_at, created_at)
+             VALUES (?, ?, ?, ?, ?, NULL, ?)`
+          )
+          .run(sha(inviteToken), staffId, ownerEmail, primaryCinemaId, now + INVITE_MS, now);
+        createdAccounts.push({ email: ownerEmail, name: ownerName, role: "Owner", inviteToken });
       }
     }
 
@@ -1273,22 +1312,34 @@ export function approveAndOnboardLead(staff: Staff, leadId: number) {
       if (!primaryCinemaId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(scEmail)) continue;
       const existingSc = tdb.prepare("SELECT 1 FROM staff WHERE lower(email) = ?").get(scEmail);
       if (!existingSc) {
-        const tempPassword = crypto.randomBytes(6).toString("base64url");
-        tdb
+        const placeholderPass = crypto.randomBytes(24).toString("base64url");
+        const ins = tdb
           .prepare(
             `INSERT INTO staff (email, name, password_hash, role, cinema_id, is_owner, created_at)
              VALUES (?, ?, ?, 'cinema', ?, 0, ?)`
           )
-          .run(scEmail, scName, hashPassword(tempPassword), primaryCinemaId, now);
-        createdAccounts.push({ email: scEmail, name: scName, role: "Scanner", tempPassword });
+          .run(scEmail, scName, hashPassword(placeholderPass), primaryCinemaId, now) as {
+          lastInsertRowid?: number;
+        };
+        const staffId = Number(ins.lastInsertRowid ?? 0);
+        const inviteToken = crypto.randomBytes(32).toString("base64url");
+        tdb
+          .prepare(
+            `INSERT INTO staff_invites (token_hash, staff_id, email, cinema_id, expires_at, used_at, created_at)
+             VALUES (?, ?, ?, ?, ?, NULL, ?)`
+          )
+          .run(sha(inviteToken), staffId, scEmail, primaryCinemaId, now + INVITE_MS, now);
+        createdAccounts.push({ email: scEmail, name: scName, role: "Scanner", inviteToken });
       }
     }
 
     tdb
       .prepare("UPDATE cinema_leads SET status = 'onboarded', updated_at = ? WHERE id = ?")
       .run(now, leadId);
+    return null;
   });
 
+  if (txResult) return txResult;
   return { ok: true as const, cinemas: createdCinemas, accounts: createdAccounts };
 }
 

@@ -10,26 +10,41 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function normalizeUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("localhost") || trimmed.startsWith("127.0.0.1")) {
+    return `http://${trimmed}`;
+  }
+  return `https://${trimmed}`;
+}
+
 export function getRequestOrigin(req?: Request): string | undefined {
   if (!req) return undefined;
   const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const host = fwdHost || req.headers.get("host")?.trim();
-  if (host) {
+  if (host && !host.startsWith("0.0.0.0")) {
     const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const proto = fwdProto || (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
+    const proto =
+      fwdProto || (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
     return `${proto}://${host}`;
   }
   try {
-    return new URL(req.url).origin;
+    const origin = new URL(req.url).origin;
+    if (origin.includes("0.0.0.0")) return undefined;
+    return origin;
   } catch {
     return undefined;
   }
 }
 
 function resolveBaseUrl(requestOrigin?: string): string {
-  const configured = (process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "").trim();
-  if (configured) return configured.replace(/\/+$/, "");
-  if (requestOrigin) return requestOrigin.replace(/\/+$/, "");
+  const configured = normalizeUrl(
+    process.env.SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || ""
+  );
+  if (configured && !configured.includes("0.0.0.0")) return configured;
+  if (requestOrigin) return normalizeUrl(requestOrigin);
   return "https://seatnaija.ng";
 }
 
@@ -239,7 +254,7 @@ export async function sendPartnerOnboardingEmail(
           <ul style="margin:0;padding-left:18px;">${scannersHtml}</ul>
         </div>
 
-        <a href="${adminUrl}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+        <a href="${e(adminUrl)}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
           Review &amp; Approve in Owner Console
         </a>
       </div>
@@ -285,7 +300,7 @@ export async function sendPartnerApprovedEmails(params: {
   leadId: number;
   businessName: string;
   cinemas: { id: string; name: string; city: string }[];
-  accounts: { email: string; name: string; role: string; tempPassword: string }[];
+  accounts: { email: string; name: string; role: string; inviteToken: string }[];
   contactEmails: string[];
   baseUrl?: string;
 }) {
@@ -298,10 +313,25 @@ export async function sendPartnerApprovedEmails(params: {
     .map((c) => `<li><strong>${e(c.name)}</strong> (${e(c.city)}) — ID: <code>${e(c.id)}</code></li>`)
     .join("");
 
-  const accountsHtml = params.accounts
+  const accountsWithUrls = params.accounts.map((a) => ({
+    ...a,
+    setupUrl: `${baseUrl}/portal/setup?token=${encodeURIComponent(a.inviteToken)}`,
+  }));
+
+  const primarySetupUrl =
+    accountsWithUrls.find((a) => a.role === "Owner")?.setupUrl ||
+    accountsWithUrls[0]?.setupUrl ||
+    portalLoginUrl;
+
+  const accountsHtml = accountsWithUrls
     .map(
       (a) =>
-        `<li><strong>${e(a.role)}</strong> (${e(a.name)}): Email <code>${e(a.email)}</code> · Temporary Password: <code>${e(a.tempPassword)}</code></li>`
+        `<li style="margin-bottom:8px;">
+          <strong>${e(a.role)}</strong> (${e(a.name)}) — <code>${e(a.email)}</code><br/>
+          <a href="${e(a.setupUrl)}" style="color:#25f08c;font-weight:600;text-decoration:underline;">
+            Complete Signup &amp; Set Password →
+          </a>
+        </li>`
     )
     .join("");
 
@@ -312,12 +342,13 @@ export async function sendPartnerApprovedEmails(params: {
 
   const cinemaResult = await sendResendEmail({
     to: cinemaRecipients,
-    subject: `Approved! ${params.businessName} is now live on SeatNaija`,
+    subject: `Approved! Complete your SeatNaija signup for ${params.businessName}`,
     html: `
       <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#0b0f17;color:#f8fafc;border-radius:16px;">
         <h2 style="margin:0 0 8px;color:#25f08c;">Your Cinema Is Approved on SeatNaija!</h2>
         <p style="margin:0 0 16px;color:#cbd5e1;">
-          <strong>${e(params.businessName)}</strong> has been verified and onboarded (Application #${params.leadId}).
+          <strong>${e(params.businessName)}</strong> has been verified and approved (Application #${params.leadId}).
+          Click the link below to finish creating your account and set your password.
         </p>
 
         <div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:12px;">
@@ -326,16 +357,19 @@ export async function sendPartnerApprovedEmails(params: {
         </div>
 
         ${
-          params.accounts.length > 0
+          accountsWithUrls.length > 0
             ? `<div style="background:#131a26;padding:16px;border-radius:12px;margin-bottom:16px;">
-                <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Your Cinema Portal Login Credentials</h3>
+                <h3 style="margin:0 0 8px;color:#f5c451;font-size:14px;">Complete Your Account Setup</h3>
                 <ul style="margin:0;padding-left:18px;">${accountsHtml}</ul>
+                <p style="margin:8px 0 0;font-size:12px;color:#94a3b8;">
+                  Each signup link works once and expires in 7 days.
+                </p>
               </div>`
             : ""
         }
 
-        <a href="${portalLoginUrl}" style="display:inline-block;background:#25f08c;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
-          Sign in to Cinema Portal
+        <a href="${e(primarySetupUrl)}" style="display:inline-block;background:#25f08c;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+          Complete Account Signup
         </a>
       </div>
     `,
@@ -352,7 +386,7 @@ export async function sendPartnerApprovedEmails(params: {
           <strong>${e(params.businessName)}</strong> is now active on SeatNaija.
         </p>
         <ul style="margin:0 0 16px;padding-left:18px;">${cinemaListHtml}</ul>
-        <a href="${adminUrl}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
+        <a href="${e(adminUrl)}" style="display:inline-block;background:#f5c451;color:#0b0f17;font-weight:700;padding:12px 20px;border-radius:10px;text-decoration:none;">
           Open Owner Console
         </a>
       </div>

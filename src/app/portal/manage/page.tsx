@@ -104,7 +104,7 @@ export default function PortalManagePage() {
   const [onboardResult, setOnboardResult] = useState<{
     leadId: number;
     cinemas: { id: string; name: string; city: string }[];
-    accounts: { email: string; name: string; role: string; tempPassword: string }[];
+    accounts: { email: string; name: string; role: string; inviteToken?: string }[];
   } | null>(null);
   const [approvingId, setApprovingId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -927,7 +927,19 @@ export default function PortalManagePage() {
                     <ul className="mt-1 space-y-0.5 font-mono">
                       {onboardResult.accounts.map((a, idx) => (
                         <li key={idx}>
-                          [{a.role}] {a.email} · Password: {a.tempPassword}
+                          [{a.role}] {a.email} · Signup link sent (expires in 7 days)
+                          {a.inviteToken ? (
+                            <span className="ml-2">
+                              <a
+                                href={`/portal/setup?token=${encodeURIComponent(a.inviteToken)}`}
+                                className="text-gold underline"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Setup link
+                              </a>
+                            </span>
+                          ) : null}
                         </li>
                       ))}
                     </ul>

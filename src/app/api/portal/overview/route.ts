@@ -9,6 +9,12 @@ export async function GET(req: Request) {
   return safe(async () => {
     const staff = await getStaff();
     if (!staff) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    if (staff.role === "admin") {
+      return NextResponse.json(
+        { error: "Platform admins cannot access cinema accounts. Use /admin instead." },
+        { status: 403 }
+      );
+    }
     const sp = new URL(req.url).searchParams;
     const cinemaId = sp.get("cinema");
     const day = sp.get("day") ?? "today";

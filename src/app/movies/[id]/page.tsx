@@ -33,6 +33,15 @@ export default async function MoviePage({
                 </p>
               )}
               <h1 className="mt-1 text-4xl font-bold sm:text-5xl">{movie.title}</h1>
+              {(movie.uploadedByCinemaName || (movie.cinemaNames && movie.cinemaNames.length > 0)) && (
+                <p className="mt-2 inline-flex w-fit items-center gap-2 rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-xs font-semibold text-brand">
+                  <span>
+                    {movie.uploadedByCinemaName
+                      ? `Listed by ${movie.uploadedByCinemaName}`
+                      : `Showing at ${movie.cinemaNames!.join(", ")}`}
+                  </span>
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap gap-2 text-sm">
                 <span className="rounded-full bg-gold px-3 py-0.5 font-bold text-ink">
                   {movie.rating}

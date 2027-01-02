@@ -141,7 +141,7 @@ export default function AdminDashboardPage() {
   const [onboardResult, setOnboardResult] = useState<{
     leadId: number;
     cinemas: { id: string; name: string; city: string }[];
-    accounts: { email: string; name: string; role: string; tempPassword: string }[];
+    accounts: { email: string; name: string; role: string; inviteToken?: string }[];
   } | null>(null);
 
   const [staffForm, setStaffForm] = useState({
@@ -172,27 +172,6 @@ export default function AdminDashboardPage() {
     }, 0);
     return () => clearTimeout(t);
   }, [load]);
-
-  async function updateLeadStatus(id: number, status: string) {
-    if (status === "onboarded") {
-      await approveLead(id);
-      return;
-    }
-    setErr("");
-    setMsg("");
-    const res = await fetch(`/api/portal/leads/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setErr(d.error ?? "Could not update application status.");
-      return;
-    }
-    setMsg(`Application #${id} marked as ${status}.`);
-    await load(query);
-  }
 
   async function approveLead(id: number) {
     setErr("");
@@ -424,7 +403,19 @@ export default function AdminDashboardPage() {
                   <ul className="mt-1 space-y-0.5 font-mono">
                     {onboardResult.accounts.map((a, idx) => (
                       <li key={idx}>
-                        [{a.role}] {a.email} · Password: {a.tempPassword}
+                        [{a.role}] {a.email} · Signup link sent (expires in 7 days)
+                        {a.inviteToken ? (
+                          <div className="mt-1">
+                            <a
+                              href={`/portal/setup?token=${encodeURIComponent(a.inviteToken)}`}
+                              className="text-gold underline"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Open / copy setup link
+                            </a>
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -455,7 +446,7 @@ export default function AdminDashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {l.status !== "onboarded" && (
+                    {l.status !== "onboarded" ? (
                       <button
                         type="button"
                         disabled={approvingId === l.id}
@@ -464,20 +455,11 @@ export default function AdminDashboardPage() {
                       >
                         {approvingId === l.id ? "Onboarding..." : "Approve & Onboard"}
                       </button>
+                    ) : (
+                      <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                        Onboarded
+                      </span>
                     )}
-                    <select
-                      aria-label={`Status for application ${l.id}`}
-                      className="field w-auto text-xs"
-                      value={l.status}
-                      disabled={approvingId === l.id}
-                      onChange={(e) => void updateLeadStatus(l.id, e.target.value)}
-                    >
-                      {["new", "contacted", "onboarded", "archived"].map((st) => (
-                        <option key={st} value={st} className="bg-ink text-white">
-                          {st}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                 </div>
 

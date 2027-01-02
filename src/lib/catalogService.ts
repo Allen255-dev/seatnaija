@@ -38,7 +38,49 @@ function rowToMovie(r: Row): Movie {
     tagline: r.tagline ? String(r.tagline) : null,
     trailerNote: r.trailer_note ? String(r.trailer_note) : null,
     featured: Number(r.featured ?? 0) === 1,
+    uploadedByCinemaId: r.cinema_id ? String(r.cinema_id) : null,
   };
+}
+
+function attachCinemaLabels(db: ReturnType<typeof getDb>, movies: Movie[]): Movie[] {
+  if (movies.length === 0) return movies;
+  const cinemaRows = db.prepare("SELECT id, name FROM cinemas").all();
+  const cinemaById = new Map<string, string>();
+  for (const r of cinemaRows) cinemaById.set(String(r.id), String(r.name));
+
+  const today = lagosIsoDate(0);
+  const showingRows = db
+    .prepare(
+      `SELECT DISTINCT s.movie_id, c.name
+       FROM showtimes s
+       JOIN cinemas c ON c.id = s.cinema_id
+       WHERE s.active = 1 AND c.active = 1 AND s.show_date >= ?
+       ORDER BY c.name ASC`
+    )
+    .all(today);
+
+  const showingMap = new Map<string, string[]>();
+  for (const r of showingRows) {
+    const mid = String(r.movie_id);
+    const list = showingMap.get(mid) ?? [];
+    list.push(String(r.name));
+    showingMap.set(mid, list);
+  }
+
+  return movies.map((m) => {
+    const uploadedByCinemaName = m.uploadedByCinemaId
+      ? cinemaById.get(m.uploadedByCinemaId) ?? null
+      : null;
+    const showingNames = showingMap.get(m.id) ?? [];
+    const cinemaNames = uploadedByCinemaName
+      ? [uploadedByCinemaName, ...showingNames.filter((n) => n !== uploadedByCinemaName)]
+      : showingNames;
+    return {
+      ...m,
+      uploadedByCinemaName,
+      cinemaNames,
+    };
+  });
 }
 
 function rowToCinema(r: Row): Cinema {
@@ -96,10 +138,13 @@ export function listMovies(filters?: {
   city?: string | null;
 }): Movie[] {
   const db = getDb();
-  let rows = db
-    .prepare("SELECT * FROM movies ORDER BY featured DESC, created_at ASC, title ASC")
-    .all()
-    .map(rowToMovie);
+  let rows = attachCinemaLabels(
+    db,
+    db
+      .prepare("SELECT * FROM movies ORDER BY featured DESC, created_at ASC, title ASC")
+      .all()
+      .map(rowToMovie)
+  );
 
   if (filters?.status && filters.status !== "all") {
     rows = rows.filter((m) => m.status === filters.status);
@@ -135,8 +180,9 @@ export function listMovies(filters?: {
 }
 
 export function getMovie(id: string): Movie | undefined {
-  const row = getDb().prepare("SELECT * FROM movies WHERE id = ?").get(id);
-  return row ? rowToMovie(row) : undefined;
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM movies WHERE id = ?").get(id);
+  return row ? attachCinemaLabels(db, [rowToMovie(row)])[0] : undefined;
 }
 
 export function listCinemas(filters?: { city?: string | null; includeInactive?: boolean }): Cinema[] {

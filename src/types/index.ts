@@ -16,6 +16,9 @@ export type Movie = {
   tagline?: string | null;
   trailerNote?: string | null;
   featured?: boolean;
+  uploadedByCinemaId?: string | null;
+  uploadedByCinemaName?: string | null;
+  cinemaNames?: string[];
 };
 
 export type City = {

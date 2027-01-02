@@ -23,6 +23,12 @@ export default function PortalLoginPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not sign in.");
+      if (data.staff?.role === "admin") {
+        await fetch("/api/portal/logout", { method: "POST" });
+        throw new Error(
+          "Platform admin accounts cannot access cinema accounts. Please sign in at /admin/login."
+        );
+      }
       router.push("/portal");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in.");

@@ -96,6 +96,16 @@ const SCHEMA = `
     expires_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS staff_invites (
+    token_hash TEXT PRIMARY KEY,
+    staff_id INTEGER NOT NULL,
+    email TEXT NOT NULL,
+    cinema_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS cinema_leads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     cinema TEXT,
@@ -276,6 +286,7 @@ function open(): DB {
   ensureColumn(db, "cinemas", "maps_url", "maps_url TEXT");
   ensureColumn(db, "cinemas", "verified", "verified INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "staff", "is_owner", "is_owner INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "movies", "cinema_id", "cinema_id TEXT");
 
   seedCatalog(db);
   bootstrapAdmin(db);

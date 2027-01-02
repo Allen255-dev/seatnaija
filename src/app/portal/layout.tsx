@@ -11,7 +11,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [ready, setReady] = useState(false);
-  const isLogin = pathname === "/portal/login";
+  const isLogin = pathname === "/portal/login" || pathname === "/portal/setup";
 
   useEffect(() => {
     let off = false;
@@ -39,6 +39,28 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   if (isLogin) return <>{children}</>;
   if (!ready || !me) return <p className="px-4 py-24 text-center text-white/60">Loading...</p>;
+
+  if (me.staff.role === "admin") {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-24 text-center">
+        <div className="glass-strong rounded-3xl p-8">
+          <h1 className="font-display text-2xl font-bold text-gold">Cinema Account Access Restricted</h1>
+          <p className="mt-2 text-sm text-white/70">
+            Platform admin accounts cannot access individual cinema portals or accounts. Use the
+            Owner Console to approve cinemas and monitor earnings.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link href="/admin" className="btn-primary">
+              Go to Owner Console
+            </Link>
+            <button type="button" onClick={signOut} className="btn-ghost">
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const tab = (href: string, label: string) => (
     <Link
