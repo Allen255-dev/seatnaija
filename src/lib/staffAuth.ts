@@ -125,6 +125,91 @@ export function acceptStaffInvite(token: string, name: string, password: string)
   });
 }
 
+export function claimApprovedAccount(
+  email: string,
+  cacNumber: string,
+  name: string,
+  password: string
+) {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanCac = cacNumber.trim().toUpperCase();
+  const cleanName = name.trim().slice(0, 80);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { ok: false as const, status: 400, error: "Enter a valid email address." };
+  }
+  if (cleanCac.length < 3) {
+    return { ok: false as const, status: 400, error: "Enter your registered CAC number." };
+  }
+  if (cleanName.length < 2) {
+    return { ok: false as const, status: 400, error: "Enter your full name." };
+  }
+  if (password.length < 8) {
+    return { ok: false as const, status: 400, error: "Password must be at least 8 characters." };
+  }
+
+  const now = Date.now();
+  return tx((tdb) => {
+    const row = tdb
+      .prepare(
+        `SELECT s.id, s.email, c.name AS cinema_name
+         FROM staff s
+         JOIN cinemas c ON c.id = s.cinema_id
+         WHERE lower(s.email) = ?
+           AND s.role = 'cinema'
+           AND c.verified = 1
+           AND upper(c.cac_number) = ?
+         LIMIT 1`
+      )
+      .get(cleanEmail, cleanCac);
+
+    if (!row) {
+      return {
+        ok: false as const,
+        status: 404,
+        error:
+          "No approved cinema account matched that email and CAC number. Make sure your application has been approved first.",
+      };
+    }
+
+    const staffId = Number(row.id);
+    const pendingInvite = tdb
+      .prepare(
+        `SELECT token_hash FROM staff_invites
+         WHERE staff_id = ? AND used_at IS NULL
+         LIMIT 1`
+      )
+      .get(staffId);
+
+    if (!pendingInvite) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: "This account has already been set up. Please sign in with your email and password.",
+      };
+    }
+
+    tdb
+      .prepare("UPDATE staff SET name = ?, password_hash = ? WHERE id = ?")
+      .run(cleanName, hashPassword(password), staffId);
+    tdb
+      .prepare("UPDATE staff_invites SET used_at = ? WHERE staff_id = ? AND used_at IS NULL")
+      .run(now, staffId);
+
+    const sessionToken = randomBytes(32).toString("hex");
+    tdb
+      .prepare("INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?, ?, ?)")
+      .run(sha(sessionToken), staffId, now + SESSION_MS);
+
+    return {
+      ok: true as const,
+      sessionToken,
+      email: String(row.email),
+      cinemaName: String(row.cinema_name || "Partner Cinema"),
+    };
+  });
+}
+
 export async function getStaff(): Promise<Staff | null> {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
